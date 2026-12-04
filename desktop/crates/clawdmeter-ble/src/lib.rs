@@ -7,6 +7,14 @@
 //! name scan by default, so a stranger's unit in range is never picked; a
 //! filtered scan is available for first-time setup (`allow_scan`).
 //!
+//! macOS caches a device's name by address, so a board that was once
+//! called something else can stay listed under that name even though it
+//! advertises `Clawdmeter`, and a HID-only link never shows the data
+//! service. When nothing else matches, the OS-connected HID peripherals
+//! are probed once each: connect, discover, and keep the one that has the
+//! data service ([`stale_name_candidates`]). Each other one is probed once
+//! per run.
+//!
 //! The chosen device's address is cached in `ble-address` in the state dir
 //! (`~/.config/clawdmeter`); a failed connect drops the cache so the next
 //! attempt re-derives it.
@@ -251,6 +259,44 @@ pub fn connect_order<'a>(cands: &'a [Candidate], cached: Option<&str>) -> Vec<&'
     cands.iter().filter(|c| is_cached(c)).chain(cands.iter().filter(|c| !is_cached(c))).collect()
 }
 
+/// Keys of HID peripherals a probe found without our data service; never
+/// probed again in this process.
+static NOT_OURS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn is_not_ours(key: &str) -> bool {
+    NOT_OURS.lock().map(|v| v.iter().any(|k| k.eq_ignore_ascii_case(key))).unwrap_or(false)
+}
+
+fn mark_not_ours(key: &str) {
+    if let Ok(mut v) = NOT_OURS.lock() {
+        if !v.iter().any(|k| k.eq_ignore_ascii_case(key)) {
+            v.push(key.to_owned());
+        }
+    }
+}
+
+/// macOS only: OS-connected HID peripherals that `known_devices` rejected
+/// (a stale cached name, no data service in a HID-only link), to be probed
+/// by connecting and discovering. Ones a probe already ruled out are left
+/// out; `connect_order` still tries the cached key first.
+async fn stale_name_candidates(adapter: &Adapter) -> Vec<Candidate> {
+    if !cfg!(target_os = "macos") {
+        return Vec::new();
+    }
+    let list = adapter
+        .retrieve_peripherals(RetrievePeripheralsOptions { identifiers: None, services: Some(vec![HID_SERVICE_UUID]) })
+        .await
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for p in list {
+        let c = describe(p).await;
+        if !is_not_ours(&c.key) {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// List Clawdmeters the OS already knows, without scanning.
 pub async fn known_devices(adapter: &Adapter) -> Vec<Candidate> {
     let mut list: Vec<Peripheral> = adapter
@@ -462,6 +508,11 @@ impl DeviceLink {
         if cands.is_empty() && opts.allow_scan {
             cands = scan(adapter, opts.scan_time).await;
         }
+        let mut probing = false;
+        if cands.is_empty() {
+            cands = stale_name_candidates(adapter).await;
+            probing = !cands.is_empty();
+        }
         let mut last_err = LinkError::NotFound;
         for cand in connect_order(&cands, cached.as_deref()) {
             match Self::connect(cand.clone(), opts, bluetooth, at.lost_connections).await {
@@ -470,6 +521,11 @@ impl DeviceLink {
                         let _ = cache.save(&cand.key);
                     }
                     return Ok(ok);
+                }
+                Err(LinkError::MissingCharacteristic) if probing => {
+                    // Some other HID device (a keyboard): remember, stay quiet.
+                    mark_not_ours(&cand.key);
+                    last_err = LinkError::NotFound;
                 }
                 Err(e) => {
                     log::warn!("connect to {} failed: {e}", cand.key);

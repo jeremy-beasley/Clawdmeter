@@ -372,6 +372,10 @@ pub struct MenuHeader {
     quit: Retained<HoverButton>,
     /// What the views show now (updates that change nothing are skipped).
     shown: Option<(Header, bool)>,
+    /// Clawd's view, redrawn when the followed colours change.
+    clawd: Option<Retained<NSImageView>>,
+    /// `theme::style_version` the views were drawn with.
+    style: u64,
 }
 
 fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
@@ -547,10 +551,12 @@ impl MenuHeader {
         let secondary = NSColor::secondaryLabelColor();
         let small = NSFont::monospacedDigitSystemFontOfSize_weight(11.0, regular);
 
+        let mut clawd_view = None;
         if let Some(image) = clawd_image() {
             let clawd = NSImageView::imageViewWithImage(&image, mtm);
             clawd.setFrame(rect(PAD, 10.0, CLAWD_W, CLAWD_H));
             view.addSubview(&clawd);
+            clawd_view = Some(clawd);
         }
         let title = label(mtm, &NSFont::systemFontOfSize_weight(13.0, semibold), &primary);
         // The title leaves the corner to the reload button.
@@ -693,12 +699,24 @@ impl MenuHeader {
             settings,
             quit,
             shown: None,
+            clawd: clawd_view,
+            style: crate::ui::theme::style_version(),
         }
     }
 
     /// Show `h`. Cheap when nothing changed; safe while the menu is open.
     pub fn update(&mut self, h: &Header) {
         let dark = is_dark(&self.view);
+        let style = crate::ui::theme::style_version();
+        if style != self.style {
+            // The palette changed under a panel built once: redraw Clawd and
+            // force the meters through the update below.
+            self.style = style;
+            if let (Some(view), Some(image)) = (&self.clawd, clawd_image()) {
+                view.setImage(Some(&image));
+            }
+            self.shown = None;
+        }
         if self.shown.as_ref().is_some_and(|(s, d)| s == h && *d == dark) {
             return;
         }

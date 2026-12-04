@@ -789,6 +789,7 @@ impl TrayApp {
         if now - self.settings_at >= 5 {
             self.settings_at = now;
             if let Ok(s) = Settings::load(&self.paths) {
+                let _ = crate::ui::theme::follow_settings(&s);
                 self.settings = s;
             }
         }
@@ -1045,6 +1046,8 @@ fn run_locked(paths: Paths, _lock: Option<std::fs::File>) -> i32 {
     let check_now = Arc::new(AtomicBool::new(false));
     spawn_update_checker(paths.clone(), latest.clone(), check_now.clone());
     let settings = Settings::load(&paths).unwrap_or_else(|_| Settings::from_config(&Default::default(), &paths, None));
+    // Before the panel is built, so its first draw has the custom colours.
+    let _ = crate::ui::theme::follow_settings(&settings);
     let mut app = TrayApp {
         daemon: Some(daemon::spawn(paths.clone())),
         paths,

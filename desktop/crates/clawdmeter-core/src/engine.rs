@@ -118,6 +118,22 @@ pub struct EngineStatus {
     pub paused_until: Option<i64>,
     /// The shown account is being polled.
     pub polling: bool,
+    /// Every other account that has a reading, in path order: the panel and
+    /// the Overview list them under the shown one.
+    pub others: Vec<OtherReading>,
+}
+
+/// An account that isn't the shown one, and its last reading.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OtherReading {
+    /// The account's folder (a Claude config dir or a Codex home).
+    pub dir: PathBuf,
+    /// Whose usage it is.
+    pub provider: Provider,
+    /// Its last successful reading.
+    pub reading: UsageReading,
+    /// Seconds since it was read.
+    pub age_secs: i64,
 }
 
 /// The daemon state machine.
@@ -902,6 +918,19 @@ impl Engine {
                 .active
                 .as_ref()
                 .is_some_and(|a| self.in_flight.contains(a) || self.codex_in_flight.contains(a)),
+            others: self
+                .accounts
+                .iter()
+                .filter(|(k, _)| self.active.as_ref() != Some(*k))
+                .filter_map(|(k, a)| {
+                    Some(OtherReading {
+                        dir: k.clone(),
+                        provider: self.provider(k),
+                        reading: a.last.clone()?,
+                        age_secs: a.age(now)?,
+                    })
+                })
+                .collect(),
         }
     }
 }
@@ -1685,6 +1714,27 @@ mod tests {
 
     fn codex_ok(pct: u32) -> probe::Polled {
         Ok::<_, UsageError>(codex(pct)).into()
+    }
+
+    // The accounts that aren't shown are listed with their own numbers; the
+    // shown one is not repeated, and one with no reading yet is left out.
+    #[test]
+    fn the_other_accounts_are_listed_with_their_readings() {
+        let mut e = Engine::new(settings("codex_dirs = ~/.codex\n"));
+        let (claude, cx) = (PathBuf::from("/h/.claude"), PathBuf::from("/h/.codex"));
+        e.begin_poll(T0);
+        e.begin_codex_poll(T0);
+        assert!(e.status(T0).others.is_empty(), "nothing read yet");
+        e.on_poll_results(T0, vec![(claude.clone(), Ok(reading(10)))]);
+        assert!(e.status(T0).others.is_empty(), "Codex has no reading yet, and Claude is the shown one");
+        e.on_codex_results(T0 + 1, vec![(cx.clone(), codex_ok(30))]);
+        let st = e.status(T0 + 11);
+        assert_eq!(st.active_account, Some(claude));
+        let [o] = st.others.as_slice() else { panic!("one other account") };
+        assert_eq!(
+            (&o.dir, o.provider, o.reading.week.as_ref().map(|w| w.pct), o.age_secs),
+            (&cx, Provider::Codex, Some(30), 10)
+        );
     }
 
     // A Codex account polls on its own track (never in the Claude plan),

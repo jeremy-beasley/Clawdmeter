@@ -35,7 +35,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSData, NSPoint, NSRect, NSSize, NSString};
 
-use super::header::{Header, Resets, RESET_CHIPS};
+use super::header::{Header, OtherRow, Resets, MAX_OTHERS, RESET_CHIPS};
 use crate::art::{cell_rgb, idle_cell, IDLE_H, IDLE_W};
 use crate::ui::overview::RefreshState;
 use crate::ui::theme::Theme;
@@ -60,6 +60,12 @@ const METER_GAP: f64 = 12.0;
 const RESETS_HEAD_H: f64 = 20.0;
 const TICKET: f64 = 12.0;
 const CHIP_H: f64 = 22.0;
+/// The other-accounts list: a row is a name and numbers line over thin bars.
+const OTHER_ROW_H: f64 = 32.0;
+const OTHER_GAP: f64 = 8.0;
+const OTHER_BAR_H: f64 = 5.0;
+/// The room between the meters and the list's rule, and the rule and rows.
+const OTHER_HEAD: f64 = 12.0;
 const CHIP_GAP: f64 = 6.0;
 /// The least chip left at each end of a chip's text, so it stays clear of
 /// the rounded ends: "+10 more" (about 52 pt) fits a chip, "+100 more"
@@ -333,6 +339,14 @@ struct MeterViews {
     reset: Retained<NSTextField>,
 }
 
+/// One other account's row: its name, its numbers and up to two thin bars.
+struct OtherViews {
+    name: Retained<NSTextField>,
+    summary: Retained<NSTextField>,
+    tracks: [Retained<NSBox>; 2],
+    fills: [Retained<NSBox>; 2],
+}
+
 /// A weekly-only Codex plan's reset credits, laid out like the device's
 /// Resets card: "Resets expire", the count in a ticket pill, then a chip per
 /// held credit's expiry date (the soonest filled) or the line in their place.
@@ -360,6 +374,9 @@ pub struct MenuHeader {
     spinner: Retained<NSProgressIndicator>,
     meters: [MeterViews; 2],
     resets: ResetViews,
+    /// The rule over the other-accounts list, and its rows.
+    others_rule: Retained<NSBox>,
+    others: Vec<OtherViews>,
     line: Retained<NSBox>,
     open: Retained<NSButton>,
     update: Retained<HoverButton>,
@@ -638,6 +655,28 @@ impl MenuHeader {
         }
         view.addSubview(&resets.note);
 
+        // The other accounts: a rule, then a pool of rows `update` fills.
+        let others_rule = bar(mtm, 0.0, &NSColor::separatorColor());
+        view.addSubview(&others_rule);
+        let others = (0..MAX_OTHERS)
+            .map(|_| {
+                let o = OtherViews {
+                    name: label(mtm, &NSFont::systemFontOfSize_weight(12.0, medium), &primary),
+                    summary: label(mtm, &small, &secondary),
+                    tracks: std::array::from_fn(|_| bar(mtm, 2.5, &NSColor::quaternaryLabelColor())),
+                    fills: std::array::from_fn(|_| bar(mtm, 2.5, &fill_color(Some(Tone::Ok), true))),
+                };
+                o.summary.setAlignment(NSTextAlignment::Right);
+                o.name.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+                view.addSubview(&o.name);
+                view.addSubview(&o.summary);
+                for b in o.tracks.iter().chain(&o.fills) {
+                    view.addSubview(b);
+                }
+                o
+            })
+            .collect();
+
         // The footer: a line, Open Clawdmeter, and the icons on the right.
         let line = bar(mtm, 0.0, &NSColor::separatorColor());
         // SAFETY: the target is the panel view, which holds the button, and
@@ -690,6 +729,8 @@ impl MenuHeader {
             spinner,
             meters,
             resets,
+            others_rule,
+            others,
             line,
             open,
             update,
@@ -806,7 +847,8 @@ impl MenuHeader {
         self.layout_resets(h.resets.as_ref(), METERS_Y + METER_H + METER_GAP, dark);
         let n = if h.resets.is_some() { 2.0 } else { h.meters.len().min(2) as f64 };
         let meters_end = METERS_Y + n * METER_H + (n - 1.0).max(0.0) * METER_GAP;
-        let height = meters_end + FOOT_GAP;
+        let list_end = self.layout_others(&h.others, meters_end, dark);
+        let height = list_end + FOOT_GAP;
         let foot_height = self.layout_footer(h, 0.0, dark);
         for (item, view, h) in [(&self.item, &self.view, height), (&self.foot_item, &self.foot_view, foot_height)] {
             if (view.frame().size.height - h).abs() > 0.5 {
@@ -818,6 +860,62 @@ impl MenuHeader {
             }
         }
         self.shown = Some((h.clone(), dark));
+    }
+
+    /// Lay out the other accounts' rows below `y`; returns where the list
+    /// ends (`y` itself with none, so the panel is as tall as before).
+    fn layout_others(&self, rows: &[OtherRow], y: f64, dark: bool) -> f64 {
+        self.others_rule.setHidden(rows.is_empty());
+        let bar_w = W - 2.0 * PAD;
+        let half = (bar_w - 10.0) / 2.0;
+        let mut y = y + OTHER_HEAD;
+        if !rows.is_empty() {
+            self.others_rule.setFrame(rect(PAD, y - OTHER_HEAD / 2.0, bar_w, 1.0));
+        }
+        for (i, v) in self.others.iter().enumerate() {
+            let Some(row) = rows.get(i) else {
+                for t in [&*v.name, &*v.summary] {
+                    t.setHidden(true);
+                }
+                for b in v.tracks.iter().chain(&v.fills) {
+                    b.setHidden(true);
+                }
+                continue;
+            };
+            v.name.setStringValue(&NSString::from_str(&row.name));
+            v.summary.setStringValue(&NSString::from_str(&row.summary));
+            // The numbers keep their width; the name gets the rest.
+            v.summary.sizeToFit();
+            let sum_w = v.summary.frame().size.width.ceil().min(bar_w * 0.7);
+            v.summary.setFrame(rect(PAD + bar_w - sum_w + 2.0, y + 1.0, sum_w, 14.0));
+            v.name.setFrame(rect(PAD, y, bar_w - sum_w - 6.0, 16.0));
+            for t in [&*v.name, &*v.summary] {
+                t.setHidden(false);
+            }
+            // One bar spans the row; two share it.
+            let width = if row.bars.len() > 1 { half } else { bar_w };
+            for j in 0..2 {
+                let (track, fill) = (&v.tracks[j], &v.fills[j]);
+                let Some(&(frac, tone)) = row.bars.get(j) else {
+                    track.setHidden(true);
+                    fill.setHidden(true);
+                    continue;
+                };
+                let x = PAD + j as f64 * (half + 10.0);
+                track.setFrame(rect(x, y + 20.0, width, OTHER_BAR_H));
+                track.setHidden(false);
+                let fill_w = if frac > 0.0 { (width * frac).max(OTHER_BAR_H) } else { 0.0 };
+                fill.setFrame(rect(x, y + 20.0, fill_w, OTHER_BAR_H));
+                fill.setFillColor(&fill_color(tone, dark));
+                fill.setHidden(fill_w == 0.0);
+            }
+            y += OTHER_ROW_H + OTHER_GAP;
+        }
+        if rows.is_empty() {
+            y - OTHER_HEAD
+        } else {
+            y - OTHER_GAP
+        }
     }
 
     /// Lay out the Resets block from `y` (a meter's top), or hide it.

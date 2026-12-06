@@ -55,6 +55,22 @@ pub struct Resets {
 /// a wider "+N more" shortens to "+N", as on the device).
 pub const RESET_CHIPS: usize = 4;
 
+/// The panel lists at most this many other accounts under the shown one.
+pub const MAX_OTHERS: usize = 4;
+
+/// One other account, as a compact row: its name, a line of numbers and a
+/// thin bar per window.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OtherRow {
+    /// "Claude", "ChatGPT" (with its folder when two share a kind).
+    pub name: String,
+    /// "Session 42% · Weekly 18%", or "No data yet".
+    pub summary: String,
+    /// One bar per window shown (0..=1 fill and its colour; `None`: the
+    /// neutral colour of a Codex account), at most two.
+    pub bars: Vec<(f64, Option<Tone>)>,
+}
+
 /// The header's content.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Header {
@@ -81,6 +97,8 @@ pub struct Header {
     pub update: Option<super::Update>,
     /// Whose endpoint the numbers come from: the paused text names it.
     pub provider: Provider,
+    /// The other accounts' latest numbers, at most [`MAX_OTHERS`].
+    pub others: Vec<OtherRow>,
 }
 
 impl Meter {
@@ -174,6 +192,7 @@ impl Header {
             chime: desktop_chime,
             update: None,
             provider: super::provider(s),
+            others: s.others.iter().take(MAX_OTHERS).map(other_row).collect(),
         }
     }
 
@@ -202,6 +221,28 @@ where
 {
     let held = s.shown_resets()?;
     Some(Resets { held, chips: reset_chips(held, &s.resets_expiries, RESET_CHIPS, tz) })
+}
+
+/// An account that isn't shown, as a compact row: "Session" and "Weekly"
+/// values and a bar for each; a spend-capped account has one bar, "Spend".
+fn other_row(o: &crate::ipc::OtherAccount) -> OtherRow {
+    let windows: Vec<(&str, u32)> = match (o.spend_pct, o.session_pct, o.week_pct) {
+        (Some(sp), _, _) => vec![("Spend", sp)],
+        (None, session, week) => [("Session", session), ("Weekly", week)]
+            .into_iter()
+            .filter_map(|(label, pct)| Some((label, pct?)))
+            .collect(),
+    };
+    let tone = |pct: u32| (!o.codex).then(|| usage_tone(pct));
+    OtherRow {
+        name: o.name.clone(),
+        summary: if windows.is_empty() {
+            "No data yet".into()
+        } else {
+            windows.iter().map(|(l, p)| format!("{l} {p}%")).collect::<Vec<_>>().join(" · ")
+        },
+        bars: windows.iter().map(|&(_, p)| (f64::from(p.min(100)) / 100.0, tone(p))).collect(),
+    }
 }
 
 /// "14:20", local time: when a pause ends (`usage::paused_clock`).
@@ -262,6 +303,30 @@ mod tests {
         assert_eq!((w.label, w.value.as_str(), w.reset.as_str()), ("Weekly", "62%", "Resets in 5d 11h"));
         assert_eq!((s.fill, w.fill), (Some(Tone::Ok), Some(Tone::Accent)), "50 and 80 are the device's thresholds");
         assert_eq!((s.pace, w.pace), (None, None), "no marker unless it's on");
+    }
+
+    #[test]
+    fn other_accounts_list_their_windows() {
+        use crate::ipc::OtherAccount;
+        let claude =
+            OtherAccount { name: "Claude".into(), session_pct: Some(10), week_pct: Some(85), ..Default::default() };
+        let codex = OtherAccount { name: "ChatGPT".into(), codex: true, week_pct: Some(20), ..Default::default() };
+        let s = StatusSnapshot { others: vec![claude, codex], ..snap() };
+        let h = Header::new(&s, Path::new("/home/u"), false, false, RefreshState::Ready, NOW);
+        assert_eq!(h.others[0].summary, "Session 10% · Weekly 85%");
+        assert_eq!(h.others[0].bars, [(0.1, Some(Tone::Ok)), (0.85, Some(Tone::Bad))]);
+        assert_eq!(h.others[1].summary, "Weekly 20%");
+        assert_eq!(h.others[1].bars, [(0.2, None)], "a Codex bar is neutral");
+        let none = OtherAccount { name: "Claude".into(), ..Default::default() };
+        let h = Header::new(
+            &StatusSnapshot { others: vec![none], ..snap() },
+            Path::new("/home/u"),
+            false,
+            false,
+            RefreshState::Ready,
+            NOW,
+        );
+        assert_eq!((h.others[0].summary.as_str(), h.others[0].bars.len()), ("No data yet", 0), "never a zero");
     }
 
     #[test]

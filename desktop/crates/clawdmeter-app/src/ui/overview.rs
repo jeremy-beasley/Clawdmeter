@@ -20,7 +20,7 @@ use super::widgets::{
 };
 use super::{command, live_status, not_running_text, Navigate, REFRESH};
 use crate::art::TrayState;
-use crate::ipc::{AppCommand, StatusSnapshot};
+use crate::ipc::{AppCommand, OtherAccount, StatusSnapshot};
 use crate::{ago, tilde, Page};
 
 /// The overview page.
@@ -346,6 +346,44 @@ fn meter_in(
         .child(div().mt(px(8.)).text_size(px(15.)).text_color(t.dim).child(reset))
 }
 
+/// The accounts that aren't shown, one compact row each under the shown
+/// account's meters: name, "Session 42% · Weekly 18%", and a thin bar per
+/// window. Never a zero for a missing number; a Codex bar is neutral.
+fn others_card(t: &Theme, others: &[OtherAccount]) -> impl IntoElement {
+    let rows = others.iter().map(|o| {
+        let windows: Vec<(&str, u32)> = match o.spend_pct {
+            Some(sp) => vec![("Spend", sp)],
+            None => [("Session", o.session_pct), ("Weekly", o.week_pct)]
+                .into_iter()
+                .filter_map(|(l, p)| Some((l, p?)))
+                .collect(),
+        };
+        let summary = if windows.is_empty() {
+            "No data yet".to_owned()
+        } else {
+            windows.iter().map(|(l, p)| format!("{l} {p}%")).collect::<Vec<_>>().join(" · ")
+        };
+        let bars = windows.iter().map(|&(_, p)| {
+            let color = if o.codex { codex_fill(t) } else { fill(t, p) };
+            div().flex_1().child(super::widgets::bar(t, p.min(100) as f32 / 100., color))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(div().text_size(px(15.)).text_color(t.text).truncate().child(o.name.clone()))
+                    .child(div().flex_shrink_0().text_size(px(14.)).text_color(t.dim).child(summary)),
+            )
+            .child(div().flex().gap(px(12.)).children(bars))
+    });
+    div().flex().flex_col().gap(px(16.)).p(px(16.)).rounded(px(R_M)).bg(t.panel).font_family(FONT_BODY).children(rows)
+}
+
 /// What the Resets card lists in `cells` chips: each held credit's expiry
 /// date ("Nov 27", local time, as the device shows `rx`), soonest first;
 /// how many held credits have no chip of their own ("+N more", in the last
@@ -601,6 +639,9 @@ impl Render for OverviewView {
                     .collect()
             };
             page = page.child(div().flex().flex_col().gap(px(12.)).children(meters));
+        }
+        if !s.others.is_empty() {
+            page = page.child(others_card(&t, &s.others));
         }
         if let Some(tag) = self.firmware_nudge() {
             let v = tag.trim_start_matches('v').to_owned();

@@ -309,6 +309,32 @@ fn main() {
             },
         ),
         (
+            "other-accounts",
+            false,
+            StatusSnapshot {
+                session_pct: Some(34),
+                window_started: true,
+                session_resets_at: Some(now + 2 * 3600 + 30 * 60),
+                week_pct: Some(62),
+                week_resets_at: Some(now + (5 * 24 + 11) * 3600),
+                others: vec![
+                    clawdmeter_app::ipc::OtherAccount {
+                        name: "ChatGPT".into(),
+                        codex: true,
+                        week_pct: Some(23),
+                        ..Default::default()
+                    },
+                    clawdmeter_app::ipc::OtherAccount {
+                        name: "Claude · .claude-work".into(),
+                        session_pct: Some(8),
+                        week_pct: Some(86),
+                        ..Default::default()
+                    },
+                ],
+                ..base.clone()
+            },
+        ),
+        (
             "no-data",
             false,
             StatusSnapshot {

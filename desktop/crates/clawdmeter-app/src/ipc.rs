@@ -60,6 +60,65 @@ pub struct AccountError {
     pub retrying: bool,
 }
 
+/// An account the panel and Overview list under the shown one: its latest
+/// numbers, in the same shape as the shown account's.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OtherAccount {
+    /// "Claude" or "ChatGPT"; with several of one kind, the folder's name
+    /// follows ("Claude · .claude-work").
+    pub name: String,
+    /// A Codex account: its bars are neutral.
+    #[serde(default)]
+    pub codex: bool,
+    /// Session % (`None` with no 5-hour limit).
+    #[serde(default)]
+    pub session_pct: Option<u32>,
+    /// Weekly %.
+    #[serde(default)]
+    pub week_pct: Option<u32>,
+    /// Spend % of a spend-capped account (it has no session or week).
+    #[serde(default)]
+    pub spend_pct: Option<u32>,
+    /// Unix seconds the session window resets.
+    #[serde(default)]
+    pub session_resets_at: Option<i64>,
+    /// Unix seconds the weekly window resets.
+    #[serde(default)]
+    pub week_resets_at: Option<i64>,
+    /// Unix seconds the numbers were read.
+    #[serde(default)]
+    pub read_at: Option<i64>,
+}
+
+/// The list rows for the accounts that aren't shown: a provider name, which
+/// takes the folder's name too when two accounts share it.
+fn other_accounts(others: &[clawdmeter_core::OtherReading], now: i64) -> Vec<OtherAccount> {
+    use clawdmeter_core::usage::{MeterKind, Provider};
+    let kind = |p: Provider| if p == Provider::Codex { "ChatGPT" } else { "Claude" };
+    others
+        .iter()
+        .map(|o| {
+            let r = &o.reading;
+            let same = others.iter().filter(|x| x.provider == o.provider).count() > 1;
+            let name = match o.dir.file_name().and_then(|n| n.to_str()) {
+                Some(dir) if same => format!("{} · {dir}", kind(o.provider)),
+                _ => kind(o.provider).to_owned(),
+            };
+            let spend = r.meter_kind() == MeterKind::Spend;
+            OtherAccount {
+                name,
+                codex: o.provider == Provider::Codex,
+                session_pct: (!spend && !r.no_session_limit()).then(|| r.session_pct()),
+                week_pct: r.week.as_ref().map(|w| w.pct),
+                spend_pct: spend.then(|| r.session_pct()),
+                session_resets_at: r.session.as_ref().and_then(|w| w.resets_at).map(|t| t.timestamp()),
+                week_resets_at: r.week.as_ref().and_then(|w| w.resets_at).map(|t| t.timestamp()),
+                read_at: Some(now - o.age_secs),
+            }
+        })
+        .collect()
+}
+
 /// The window-facing view of [`Status`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct StatusSnapshot {
@@ -150,6 +209,9 @@ pub struct StatusSnapshot {
     /// `ResetCredits::MAX_EXPIRIES`); empty when unknown.
     #[serde(default)]
     pub resets_expiries: Vec<i64>,
+    /// The other accounts' latest numbers, listed under the shown one.
+    #[serde(default)]
+    pub others: Vec<OtherAccount>,
 }
 
 impl StatusSnapshot {
@@ -219,6 +281,7 @@ impl StatusSnapshot {
             codex: reading.is_some_and(|r| r.provider == clawdmeter_core::usage::Provider::Codex),
             resets_held: resets.as_ref().map(|c| c.held),
             resets_expiries: resets.map(|c| c.expiries.iter().map(|t| t.timestamp()).collect()).unwrap_or_default(),
+            others: other_accounts(&e.others, now),
         }
     }
 

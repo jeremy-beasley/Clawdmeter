@@ -322,12 +322,28 @@ fn main() {
                         name: "ChatGPT".into(),
                         codex: true,
                         week_pct: Some(23),
+                        logo: "openai".into(),
+                        ..Default::default()
+                    },
+                    clawdmeter_app::ipc::OtherAccount {
+                        name: "Antigravity".into(),
+                        session_pct: Some(4),
+                        week_pct: Some(31),
+                        logo: "antigravity".into(),
+                        ..Default::default()
+                    },
+                    clawdmeter_app::ipc::OtherAccount {
+                        name: "Grok".into(),
+                        session_pct: Some(12),
+                        week_pct: Some(9),
+                        logo: "xai".into(),
                         ..Default::default()
                     },
                     clawdmeter_app::ipc::OtherAccount {
                         name: "Claude · .claude-work".into(),
                         session_pct: Some(8),
                         week_pct: Some(86),
+                        logo: "claude".into(),
                         ..Default::default()
                     },
                 ],

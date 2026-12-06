@@ -129,10 +129,40 @@ const ASSETS: &[(&str, &[u8])] = bundled![
     ],
 ];
 
+/// The marks of the tools whose usage the lists show, as PNGs (see
+/// [`logo_path`]): the monochrome ones in a white and a black version.
+const LOGOS: &[(&str, &[u8])] = &[
+    ("logos/claude.png", include_bytes!("../../assets/logos/claude.png")),
+    ("logos/antigravity.png", include_bytes!("../../assets/logos/antigravity.png")),
+    ("logos/openai-white.png", include_bytes!("../../assets/logos/openai-white.png")),
+    ("logos/openai-black.png", include_bytes!("../../assets/logos/openai-black.png")),
+    ("logos/xai-white.png", include_bytes!("../../assets/logos/xai-white.png")),
+    ("logos/xai-black.png", include_bytes!("../../assets/logos/xai-black.png")),
+];
+
+/// The bundled file for the logo `key` (`OtherAccount::logo`): colour marks
+/// have one file; a monochrome mark has a white one for dark surfaces and a
+/// black one for light ones. `None`: no such logo.
+pub fn logo_path(key: &str, dark: bool) -> Option<String> {
+    let mono = matches!(key, "openai" | "xai");
+    let path = if mono {
+        format!("logos/{key}-{}.png", if dark { "white" } else { "black" })
+    } else {
+        format!("logos/{key}.png")
+    };
+    Assets::get(&path).map(|_| path)
+}
+
+/// A logo is one the tint decides (white or black): AppKit draws it as a
+/// template image instead.
+pub fn logo_is_mono(key: &str) -> bool {
+    matches!(key, "openai" | "xai")
+}
+
 impl Assets {
     /// The bytes of a bundled asset.
     pub fn get(path: &str) -> Option<&'static [u8]> {
-        ASSETS.iter().find(|(p, _)| *p == path).map(|(_, b)| *b)
+        ASSETS.iter().chain(LOGOS).find(|(p, _)| *p == path).map(|(_, b)| *b)
     }
 }
 
@@ -142,7 +172,12 @@ impl AssetSource for Assets {
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
-        Ok(ASSETS.iter().filter(|(p, _)| p.starts_with(path)).map(|(p, _)| SharedString::from(*p)).collect())
+        Ok(ASSETS
+            .iter()
+            .chain(LOGOS)
+            .filter(|(p, _)| p.starts_with(path))
+            .map(|(p, _)| SharedString::from(*p))
+            .collect())
     }
 }
 

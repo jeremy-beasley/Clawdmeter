@@ -64,6 +64,8 @@ pub const MAX_OTHERS: usize = 4;
 pub struct OtherRow {
     /// "Claude", "ChatGPT" (with its folder when two share a kind).
     pub name: String,
+    /// The mark that leads the row (`OtherAccount::logo`).
+    pub logo: String,
     /// "Session 42% · Weekly 18%", or "No data yet".
     pub summary: String,
     /// One bar per window shown (0..=1 fill and its colour; `None`: the
@@ -236,6 +238,7 @@ fn other_row(o: &crate::ipc::OtherAccount) -> OtherRow {
     let tone = |pct: u32| (!o.codex).then(|| usage_tone(pct));
     OtherRow {
         name: o.name.clone(),
+        logo: o.logo.clone(),
         summary: if windows.is_empty() {
             "No data yet".into()
         } else {

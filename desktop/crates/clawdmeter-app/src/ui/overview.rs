@@ -374,9 +374,21 @@ fn others_card(t: &Theme, others: &[OtherAccount]) -> impl IntoElement {
             .child(
                 div()
                     .flex()
+                    .items_center()
                     .justify_between()
                     .gap(px(12.))
-                    .child(div().text_size(px(15.)).text_color(t.text).truncate().child(o.name.clone()))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .min_w_0()
+                            .children(
+                                super::logo_path(&o.logo, t.dark)
+                                    .map(|path| gpui::img(SharedString::from(path)).size(px(18.)).flex_shrink_0()),
+                            )
+                            .child(div().text_size(px(15.)).text_color(t.text).truncate().child(o.name.clone())),
+                    )
                     .child(div().flex_shrink_0().text_size(px(14.)).text_color(t.dim).child(summary)),
             )
             .child(div().flex().gap(px(12.)).children(bars))

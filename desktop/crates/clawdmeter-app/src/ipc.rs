@@ -88,6 +88,10 @@ pub struct OtherAccount {
     /// Unix seconds the numbers were read.
     #[serde(default)]
     pub read_at: Option<i64>,
+    /// Whose mark leads the row: "claude", "openai", "antigravity" or "xai"
+    /// (`ui::logo_path`); empty: none.
+    #[serde(default)]
+    pub logo: String,
 }
 
 /// The list rows for the accounts that aren't shown: a provider name, which
@@ -114,6 +118,7 @@ fn other_accounts(others: &[clawdmeter_core::OtherReading], now: i64) -> Vec<Oth
                 session_resets_at: r.session.as_ref().and_then(|w| w.resets_at).map(|t| t.timestamp()),
                 week_resets_at: r.week.as_ref().and_then(|w| w.resets_at).map(|t| t.timestamp()),
                 read_at: Some(now - o.age_secs),
+                logo: if o.provider == Provider::Codex { "openai" } else { "claude" }.to_owned(),
             }
         })
         .collect()
@@ -130,6 +135,7 @@ fn extra_account(x: &clawdmeter_core::antigravity::ExtraUsage) -> OtherAccount {
         session_resets_at: x.session_resets_at,
         week_resets_at: x.week_resets_at,
         read_at: Some(x.read_at),
+        logo: "antigravity".to_owned(),
     }
 }
 
@@ -616,6 +622,13 @@ mod tests {
         let [o] = snap.others.as_slice() else { panic!("one row") };
         assert_eq!((o.name.as_str(), o.session_pct, o.week_pct, o.codex), ("Antigravity", Some(3), Some(38), false));
         assert_eq!(snap.account, None, "never the shown account, so never the device's");
+        assert_eq!(o.logo, "antigravity");
+        // Every logo a row can name has a bundled file, in both themes.
+        for key in ["claude", "openai", "antigravity", "xai"] {
+            assert!(crate::ui::logo_path(key, true).is_some() && crate::ui::logo_path(key, false).is_some(), "{key}");
+        }
+        assert_eq!(crate::ui::logo_path("openai", true).as_deref(), Some("logos/openai-white.png"));
+        assert_eq!(crate::ui::logo_path("nope", false), None);
     }
 
     #[test]

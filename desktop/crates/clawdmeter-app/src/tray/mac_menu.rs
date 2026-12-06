@@ -64,6 +64,8 @@ const CHIP_H: f64 = 22.0;
 const OTHER_ROW_H: f64 = 32.0;
 const OTHER_GAP: f64 = 8.0;
 const OTHER_BAR_H: f64 = 5.0;
+/// The mark that leads a row, points square.
+const LOGO: f64 = 16.0;
 /// The room between the meters and the list's rule, and the rule and rows.
 const OTHER_HEAD: f64 = 12.0;
 const CHIP_GAP: f64 = 6.0;
@@ -341,6 +343,7 @@ struct MeterViews {
 
 /// One other account's row: its name, its numbers and up to two thin bars.
 struct OtherViews {
+    icon: Retained<NSImageView>,
     name: Retained<NSTextField>,
     summary: Retained<NSTextField>,
     tracks: [Retained<NSBox>; 2],
@@ -509,6 +512,17 @@ fn icon_image_at(name: &str, size: f64) -> Option<Retained<NSImage>> {
     Some(image)
 }
 
+/// A tool's mark (`OtherAccount::logo`) for a row's lead: the colour ones as
+/// they are, the monochrome ones (the black file) as template images, which
+/// AppKit tints for the appearance.
+fn logo_image(key: &str) -> Option<Retained<NSImage>> {
+    let bytes = crate::ui::Assets::get(&crate::ui::logo_path(key, false)?)?;
+    let image = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(bytes))?;
+    image.setSize(NSSize::new(LOGO, LOGO));
+    image.setTemplate(crate::ui::logo_is_mono(key));
+    Some(image)
+}
+
 /// The idle Clawd at 2x as an image `CLAWD_W` x `CLAWD_H` points: whole
 /// pixels per cell, as published (the art module's sprite).
 fn clawd_image() -> Option<Retained<NSImage>> {
@@ -661,6 +675,7 @@ impl MenuHeader {
         let others = (0..MAX_OTHERS)
             .map(|_| {
                 let o = OtherViews {
+                    icon: NSImageView::new(mtm),
                     name: label(mtm, &NSFont::systemFontOfSize_weight(12.0, medium), &primary),
                     summary: label(mtm, &small, &secondary),
                     tracks: std::array::from_fn(|_| bar(mtm, 2.5, &NSColor::quaternaryLabelColor())),
@@ -668,6 +683,7 @@ impl MenuHeader {
                 };
                 o.summary.setAlignment(NSTextAlignment::Right);
                 o.name.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+                view.addSubview(&o.icon);
                 view.addSubview(&o.name);
                 view.addSubview(&o.summary);
                 for b in o.tracks.iter().chain(&o.fills) {
@@ -877,6 +893,7 @@ impl MenuHeader {
                 for t in [&*v.name, &*v.summary] {
                     t.setHidden(true);
                 }
+                v.icon.setHidden(true);
                 for b in v.tracks.iter().chain(&v.fills) {
                     b.setHidden(true);
                 }
@@ -888,7 +905,11 @@ impl MenuHeader {
             v.summary.sizeToFit();
             let sum_w = v.summary.frame().size.width.ceil().min(bar_w * 0.7);
             v.summary.setFrame(rect(PAD + bar_w - sum_w + 2.0, y + 1.0, sum_w, 14.0));
-            v.name.setFrame(rect(PAD, y, bar_w - sum_w - 6.0, 16.0));
+            // The mark leads the row; the name follows it.
+            v.icon.setImage(logo_image(&row.logo).as_deref());
+            v.icon.setFrame(rect(PAD, y, LOGO, LOGO));
+            v.icon.setHidden(false);
+            v.name.setFrame(rect(PAD + LOGO + 6.0, y, bar_w - sum_w - LOGO - 12.0, 16.0));
             for t in [&*v.name, &*v.summary] {
                 t.setHidden(false);
             }

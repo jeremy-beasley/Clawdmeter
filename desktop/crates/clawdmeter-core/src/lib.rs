@@ -32,6 +32,8 @@ pub mod codex;
 pub mod config;
 pub mod engine;
 pub mod events;
+pub mod extras;
+pub mod grok;
 pub mod launch;
 pub mod oauth;
 pub mod paths;

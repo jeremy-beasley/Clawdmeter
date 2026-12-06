@@ -81,7 +81,7 @@ pub struct Status {
     pub claude: Option<PathBuf>,
     /// Quota read from other tools' CLIs (Antigravity), listed beside the
     /// accounts and never sent to the device.
-    pub extras: Vec<clawdmeter_core::antigravity::ExtraUsage>,
+    pub extras: Vec<clawdmeter_core::extras::ExtraUsage>,
 }
 
 /// Handle held by the UI.
@@ -156,6 +156,21 @@ fn poll_codex(dirs: Vec<PathBuf>, mut cache: CodexCache) -> CodexResults {
     (results, cache)
 }
 
+/// One read of each source: `agy usage` and Grok's billing endpoint.
+type ExtraPolls = Vec<(&'static str, Result<Vec<clawdmeter_core::extras::ExtraUsage>, String>)>;
+
+fn poll_extras(agy: Option<PathBuf>, grok: Option<PathBuf>) -> ExtraPolls {
+    let now = unix_now();
+    let mut out: ExtraPolls = Vec::new();
+    if let Some(a) = agy {
+        out.push(("Antigravity", clawdmeter_core::antigravity::poll(&a, now).map_err(|e| e.to_string())));
+    }
+    if let Some(h) = grok {
+        out.push(("Grok", clawdmeter_core::grok::poll(&h, now).map(|u| vec![u]).map_err(|e| e.to_string())));
+    }
+    out
+}
+
 /// The daemon loop. Returns on [`Command::Shutdown`] or when every command
 /// sender is dropped.
 pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, status: watch::Sender<Status>) {
@@ -215,9 +230,18 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
         Some(a) => log::info!("Antigravity CLI: {}", a.display()),
         None => log::info!("no agy command found; Antigravity quota isn't listed"),
     }
-    type ExtraPoll = Result<Vec<clawdmeter_core::antigravity::ExtraUsage>, clawdmeter_core::antigravity::Error>;
-    let mut extras_polling: Option<JoinHandle<ExtraPoll>> = None;
-    let mut extras: Vec<clawdmeter_core::antigravity::ExtraUsage> = Vec::new();
+    // Grok's usage, read with the CLI's stored sign-in (`~/.grok`).
+    let grok_home = std::env::var_os("GROK_HOME").map(PathBuf::from).unwrap_or_else(|| paths.home.join(".grok"));
+    let grok = grok_home.join("auth.json").is_file().then_some(grok_home);
+    match &grok {
+        Some(h) => log::info!("Grok sign-in: {}", h.display()),
+        None => log::info!("no Grok sign-in found; Grok usage isn't listed"),
+    }
+    let mut extras_polling: Option<JoinHandle<ExtraPolls>> = None;
+    // Each source's rows, replaced by its next good read and dropped after
+    // `extras::MAX_AGE_SECS` without one.
+    let mut extras_by_source: std::collections::BTreeMap<&'static str, Vec<clawdmeter_core::extras::ExtraUsage>> =
+        Default::default();
     let mut extras_due_at: i64 = 0;
     let mut link_state = LinkState::Starting;
     let mut reconnect = Reconnect::default();
@@ -341,18 +365,28 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
         }
         if extras_polling.as_ref().is_some_and(JoinHandle::is_finished) {
             match extras_polling.take().expect("checked").await {
-                Ok(Ok(rows)) => extras = rows,
-                // A miss keeps the last numbers: they carry their read time.
-                Ok(Err(e)) => log::warn!("{e}"),
-                Err(e) => log::error!("Antigravity poll task failed: {e}"),
+                Ok(results) => {
+                    for (source, result) in results {
+                        match result {
+                            Ok(rows) => {
+                                extras_by_source.insert(source, rows);
+                            }
+                            // A miss keeps the last numbers: they carry
+                            // their read time and age out below.
+                            Err(e) => log::warn!("{source}: {e}"),
+                        }
+                    }
+                }
+                Err(e) => log::error!("extras poll task failed: {e}"),
             }
         }
-        if extras_polling.is_none() && now >= extras_due_at {
-            if let Some(a) = agy.clone() {
-                extras_due_at = now + clawdmeter_core::antigravity::POLL_SECS;
-                extras_polling =
-                    Some(tokio::task::spawn_blocking(move || clawdmeter_core::antigravity::poll(&a, unix_now())));
-            }
+        if extras_polling.is_none() && now >= extras_due_at && (agy.is_some() || grok.is_some()) {
+            extras_due_at = now + clawdmeter_core::extras::POLL_SECS;
+            let (agy, grok) = (agy.clone(), grok.clone());
+            extras_polling = Some(tokio::task::spawn_blocking(move || poll_extras(agy, grok)));
+        }
+        for rows in extras_by_source.values_mut() {
+            rows.retain(|r| now - r.read_at < clawdmeter_core::extras::MAX_AGE_SECS);
         }
         if codex_polling.as_ref().is_some_and(JoinHandle::is_finished) {
             match codex_polling.take().expect("checked").await {
@@ -484,7 +518,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
             engine: engine.status(now),
             last_write_at,
             claude: claude.clone(),
-            extras: extras.clone(),
+            extras: extras_by_source.values().flatten().cloned().collect(),
         });
     }
 }

@@ -125,17 +125,20 @@ fn other_accounts(others: &[clawdmeter_core::OtherReading], now: i64) -> Vec<Oth
 }
 
 /// A row for a tool's quota read from its CLI (Antigravity).
-fn extra_account(x: &clawdmeter_core::antigravity::ExtraUsage) -> OtherAccount {
+fn extra_account(x: &clawdmeter_core::extras::ExtraUsage, now: i64) -> OtherAccount {
+    // A window whose reset has passed holds numbers from the one before it:
+    // no data until the next read, never a stale %.
+    let current = |pct: Option<u32>, resets: Option<i64>| pct.filter(|_| resets.is_none_or(|t| t > now));
     OtherAccount {
         name: x.name.clone(),
         codex: false,
-        session_pct: x.session_pct,
-        week_pct: x.week_pct,
+        session_pct: current(x.session_pct, x.session_resets_at),
+        week_pct: current(x.week_pct, x.week_resets_at),
         spend_pct: None,
         session_resets_at: x.session_resets_at,
         week_resets_at: x.week_resets_at,
         read_at: Some(x.read_at),
-        logo: "antigravity".to_owned(),
+        logo: x.logo.to_owned(),
     }
 }
 
@@ -301,7 +304,10 @@ impl StatusSnapshot {
             codex: reading.is_some_and(|r| r.provider == clawdmeter_core::usage::Provider::Codex),
             resets_held: resets.as_ref().map(|c| c.held),
             resets_expiries: resets.map(|c| c.expiries.iter().map(|t| t.timestamp()).collect()).unwrap_or_default(),
-            others: other_accounts(&e.others, now).into_iter().chain(s.extras.iter().map(extra_account)).collect(),
+            others: other_accounts(&e.others, now)
+                .into_iter()
+                .chain(s.extras.iter().map(|x| extra_account(x, now)))
+                .collect(),
         }
     }
 
@@ -610,7 +616,8 @@ mod tests {
     #[test]
     fn antigravity_quota_is_listed_with_the_other_accounts() {
         let mut s = status(connected(), true, None);
-        s.extras = vec![clawdmeter_core::antigravity::ExtraUsage {
+        s.extras = vec![clawdmeter_core::extras::ExtraUsage {
+            logo: "antigravity",
             name: "Antigravity".into(),
             session_pct: Some(3),
             week_pct: Some(38),
@@ -629,6 +636,27 @@ mod tests {
         }
         assert_eq!(crate::ui::logo_path("openai", true).as_deref(), Some("logos/openai-white.png"));
         assert_eq!(crate::ui::logo_path("nope", false), None);
+    }
+
+    #[test]
+    fn grok_is_listed_and_a_window_that_has_reset_is_no_data() {
+        let grok = clawdmeter_core::extras::ExtraUsage {
+            name: "Grok".into(),
+            logo: "xai",
+            session_pct: None,
+            week_pct: Some(1),
+            session_resets_at: None,
+            week_resets_at: Some(1_796_500_000),
+            read_at: 1_796_000_000,
+        };
+        let mut s = status(connected(), true, None);
+        s.extras = vec![grok];
+        let open = StatusSnapshot::from_status(&s, 1_796_000_010);
+        let [row] = open.others.as_slice() else { panic!("one row") };
+        assert_eq!((row.name.as_str(), row.logo.as_str(), row.week_pct), ("Grok", "xai", Some(1)));
+        // Past its reset the 1 % is last week's: no number, never a stale one.
+        let over = StatusSnapshot::from_status(&s, 1_796_500_001);
+        assert_eq!(over.others[0].week_pct, None);
     }
 
     #[test]

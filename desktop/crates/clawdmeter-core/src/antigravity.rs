@@ -35,25 +35,8 @@ use serde_json::Value;
 
 /// How long a quota command may run before it is given up on.
 pub const TIMEOUT: Duration = Duration::from_secs(20);
-/// How often the quota is read.
-pub const POLL_SECS: i64 = 300;
 
-/// One quota group's numbers, in the shape the list shows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExtraUsage {
-    /// "Antigravity" (the Gemini group) or "Antigravity+" (the third-party models).
-    pub name: String,
-    /// The 5-hour window's % used.
-    pub session_pct: Option<u32>,
-    /// The weekly window's % used.
-    pub week_pct: Option<u32>,
-    /// Unix seconds the 5-hour window resets (`None`: not started).
-    pub session_resets_at: Option<i64>,
-    /// Unix seconds the weekly window resets (`None`: not started).
-    pub week_resets_at: Option<i64>,
-    /// Unix seconds this was read.
-    pub read_at: i64,
-}
+pub use crate::extras::ExtraUsage;
 
 /// Why a read gave nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,6 +105,7 @@ pub fn parse(json: &str, now: i64) -> Result<Vec<ExtraUsage>, Error> {
         let name = g.get("name").and_then(Value::as_str).unwrap_or("quota");
         let mut usage = ExtraUsage {
             name: row_name(name),
+            logo: "antigravity",
             session_pct: None,
             week_pct: None,
             session_resets_at: None,

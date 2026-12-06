@@ -22,6 +22,7 @@
 
 #![warn(missing_docs)]
 
+pub mod antigravity;
 pub mod attention;
 pub mod autostart;
 pub mod backoff;

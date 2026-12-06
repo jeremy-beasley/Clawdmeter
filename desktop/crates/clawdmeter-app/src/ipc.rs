@@ -119,6 +119,20 @@ fn other_accounts(others: &[clawdmeter_core::OtherReading], now: i64) -> Vec<Oth
         .collect()
 }
 
+/// A row for a tool's quota read from its CLI (Antigravity).
+fn extra_account(x: &clawdmeter_core::antigravity::ExtraUsage) -> OtherAccount {
+    OtherAccount {
+        name: x.name.clone(),
+        codex: false,
+        session_pct: x.session_pct,
+        week_pct: x.week_pct,
+        spend_pct: None,
+        session_resets_at: x.session_resets_at,
+        week_resets_at: x.week_resets_at,
+        read_at: Some(x.read_at),
+    }
+}
+
 /// The window-facing view of [`Status`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct StatusSnapshot {
@@ -281,7 +295,7 @@ impl StatusSnapshot {
             codex: reading.is_some_and(|r| r.provider == clawdmeter_core::usage::Provider::Codex),
             resets_held: resets.as_ref().map(|c| c.held),
             resets_expiries: resets.map(|c| c.expiries.iter().map(|t| t.timestamp()).collect()).unwrap_or_default(),
-            others: other_accounts(&e.others, now),
+            others: other_accounts(&e.others, now).into_iter().chain(s.extras.iter().map(extra_account)).collect(),
         }
     }
 
@@ -579,11 +593,32 @@ mod tests {
             },
             last_write_at: last_write,
             claude: None,
+            extras: Vec::new(),
         }
     }
 
     fn connected() -> LinkState {
         LinkState::Connected { key: "AA:BB".into(), name: Some("Clawdmeter".into()) }
+    }
+
+    #[test]
+    fn antigravity_quota_is_listed_with_the_other_accounts() {
+        let mut s = status(connected(), true, None);
+        s.extras = vec![clawdmeter_core::antigravity::ExtraUsage {
+            name: "Antigravity · Gemini".into(),
+            session_pct: Some(3),
+            week_pct: Some(38),
+            session_resets_at: None,
+            week_resets_at: Some(1_796_500_000),
+            read_at: 1_796_000_000,
+        }];
+        let snap = StatusSnapshot::from_status(&s, 1_796_000_010);
+        let [o] = snap.others.as_slice() else { panic!("one row") };
+        assert_eq!(
+            (o.name.as_str(), o.session_pct, o.week_pct, o.codex),
+            ("Antigravity · Gemini", Some(3), Some(38), false)
+        );
+        assert_eq!(snap.account, None, "never the shown account, so never the device's");
     }
 
     #[test]

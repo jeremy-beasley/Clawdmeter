@@ -79,6 +79,9 @@ pub struct Status {
     pub last_write_at: Option<i64>,
     /// `claude` CLI path in use (None = not found).
     pub claude: Option<PathBuf>,
+    /// Quota read from other tools' CLIs (Antigravity), listed beside the
+    /// accounts and never sent to the device.
+    pub extras: Vec<clawdmeter_core::antigravity::ExtraUsage>,
 }
 
 /// Handle held by the UI.
@@ -206,6 +209,16 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
     // up a Claude account. The credits cache travels with it.
     let mut codex_polling: Option<JoinHandle<CodexResults>> = None;
     let mut credits = Some(CodexCache::default());
+    // Antigravity's quota, from `agy usage --json` every few minutes.
+    let agy = clawdmeter_core::antigravity::find(&paths.home);
+    match &agy {
+        Some(a) => log::info!("Antigravity CLI: {}", a.display()),
+        None => log::info!("no agy command found; Antigravity quota isn't listed"),
+    }
+    type ExtraPoll = Result<Vec<clawdmeter_core::antigravity::ExtraUsage>, clawdmeter_core::antigravity::Error>;
+    let mut extras_polling: Option<JoinHandle<ExtraPoll>> = None;
+    let mut extras: Vec<clawdmeter_core::antigravity::ExtraUsage> = Vec::new();
+    let mut extras_due_at: i64 = 0;
     let mut link_state = LinkState::Starting;
     let mut reconnect = Reconnect::default();
     let bt = Bluetooth::default();
@@ -324,6 +337,21 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
                 );
                 let (c, home, cwd) = (claude.clone(), paths.home.clone(), paths.state_dir.clone());
                 polling = Some(tokio::task::spawn_blocking(move || poll_all(c, plan, home, cwd)));
+            }
+        }
+        if extras_polling.as_ref().is_some_and(JoinHandle::is_finished) {
+            match extras_polling.take().expect("checked").await {
+                Ok(Ok(rows)) => extras = rows,
+                // A miss keeps the last numbers: they carry their read time.
+                Ok(Err(e)) => log::warn!("{e}"),
+                Err(e) => log::error!("Antigravity poll task failed: {e}"),
+            }
+        }
+        if extras_polling.is_none() && now >= extras_due_at {
+            if let Some(a) = agy.clone() {
+                extras_due_at = now + clawdmeter_core::antigravity::POLL_SECS;
+                extras_polling =
+                    Some(tokio::task::spawn_blocking(move || clawdmeter_core::antigravity::poll(&a, unix_now())));
             }
         }
         if codex_polling.as_ref().is_some_and(JoinHandle::is_finished) {
@@ -456,6 +484,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
             engine: engine.status(now),
             last_write_at,
             claude: claude.clone(),
+            extras: extras.clone(),
         });
     }
 }

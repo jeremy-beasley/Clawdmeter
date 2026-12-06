@@ -16,7 +16,9 @@
 //! The rules:
 //!
 //! * **One group, one reading.** The groups share nothing (each has its own
-//!   weekly and 5-hour limit), so each is its own row.
+//!   weekly and 5-hour limit), so each is its own row: Gemini's is
+//!   "Antigravity", the third-party models' (Claude, GPT) is "Antigravity ·
+//!   Claude & GPT".
 //! * **Remaining, not used.** The CLI reports the fraction left; the
 //!   reading is `100 - remaining`, rounded, never below 0 or above 100.
 //! * **A reset of 1970-01-01 is "not started"**, the CLI's way of saying the
@@ -40,7 +42,7 @@ pub const POLL_SECS: i64 = 300;
 /// One quota group's numbers, in the shape the list shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtraUsage {
-    /// "Antigravity · Gemini" or "Antigravity · Claude and GPT".
+    /// "Antigravity" (the Gemini group) or "Antigravity · Claude & GPT".
     pub name: String,
     /// The 5-hour window's % used.
     pub session_pct: Option<u32>,
@@ -120,7 +122,7 @@ pub fn parse(json: &str, now: i64) -> Result<Vec<ExtraUsage>, Error> {
     for g in groups {
         let name = g.get("name").and_then(Value::as_str).unwrap_or("quota");
         let mut usage = ExtraUsage {
-            name: format!("Antigravity · {}", short_name(name)),
+            name: row_name(name),
             session_pct: None,
             week_pct: None,
             session_resets_at: None,
@@ -149,9 +151,16 @@ pub fn parse(json: &str, now: i64) -> Result<Vec<ExtraUsage>, Error> {
     Ok(out)
 }
 
-/// "Gemini Models" → "Gemini", "Claude and GPT models" → "Claude and GPT".
-fn short_name(group: &str) -> &str {
-    group.strip_suffix(" Models").or_else(|| group.strip_suffix(" models")).unwrap_or(group)
+/// The row's name. Gemini is Antigravity's own model, so its group is just
+/// "Antigravity"; the other group is the third-party models Antigravity
+/// serves ("Claude and GPT models"), named after them.
+fn row_name(group: &str) -> String {
+    let short = group.strip_suffix(" Models").or_else(|| group.strip_suffix(" models")).unwrap_or(group);
+    if short.eq_ignore_ascii_case("gemini") {
+        "Antigravity".to_owned()
+    } else {
+        format!("Antigravity · {}", short.replace(" and ", " & "))
+    }
 }
 
 #[cfg(test)]
@@ -173,9 +182,9 @@ mod tests {
     fn each_group_is_a_row_of_used_percentages() {
         let r = parse(REAL, NOW).unwrap();
         assert_eq!(r.len(), 2);
-        assert_eq!(r[0].name, "Antigravity · Gemini");
+        assert_eq!(r[0].name, "Antigravity");
         assert_eq!((r[0].week_pct, r[0].session_pct), (Some(38), Some(0)), "100 - remaining, rounded");
-        assert_eq!(r[1].name, "Antigravity · Claude and GPT");
+        assert_eq!(r[1].name, "Antigravity · Claude & GPT");
         assert_eq!(r[0].read_at, NOW);
     }
 

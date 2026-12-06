@@ -605,7 +605,7 @@ mod tests {
     fn antigravity_quota_is_listed_with_the_other_accounts() {
         let mut s = status(connected(), true, None);
         s.extras = vec![clawdmeter_core::antigravity::ExtraUsage {
-            name: "Antigravity · Gemini".into(),
+            name: "Antigravity".into(),
             session_pct: Some(3),
             week_pct: Some(38),
             session_resets_at: None,
@@ -614,10 +614,7 @@ mod tests {
         }];
         let snap = StatusSnapshot::from_status(&s, 1_796_000_010);
         let [o] = snap.others.as_slice() else { panic!("one row") };
-        assert_eq!(
-            (o.name.as_str(), o.session_pct, o.week_pct, o.codex),
-            ("Antigravity · Gemini", Some(3), Some(38), false)
-        );
+        assert_eq!((o.name.as_str(), o.session_pct, o.week_pct, o.codex), ("Antigravity", Some(3), Some(38), false));
         assert_eq!(snap.account, None, "never the shown account, so never the device's");
     }
 

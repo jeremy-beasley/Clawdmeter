@@ -512,14 +512,13 @@ fn icon_image_at(name: &str, size: f64) -> Option<Retained<NSImage>> {
     Some(image)
 }
 
-/// A tool's mark (`OtherAccount::logo`) for a row's lead: the colour ones as
-/// they are, the monochrome ones (the black file) as template images, which
-/// AppKit tints for the appearance.
+/// A tool's mark (`OtherAccount::logo`) for a row's lead, as a template
+/// image (the black mask) that AppKit tints for the appearance.
 fn logo_image(key: &str) -> Option<Retained<NSImage>> {
     let bytes = crate::ui::Assets::get(&crate::ui::logo_path(key, false)?)?;
     let image = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(bytes))?;
     image.setSize(NSSize::new(LOGO, LOGO));
-    image.setTemplate(crate::ui::logo_is_mono(key));
+    image.setTemplate(true);
     Some(image)
 }
 

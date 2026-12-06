@@ -129,34 +129,25 @@ const ASSETS: &[(&str, &[u8])] = bundled![
     ],
 ];
 
-/// The marks of the tools whose usage the lists show, as PNGs (see
-/// [`logo_path`]): the monochrome ones in a white and a black version.
+/// The marks of the tools whose usage the lists show: glyphs alone, no app
+/// tile, each as a white and a black mask so every one takes the same tint
+/// (the panel draws them as template images, the window picks by theme).
 const LOGOS: &[(&str, &[u8])] = &[
-    ("logos/claude.png", include_bytes!("../../assets/logos/claude.png")),
-    ("logos/antigravity.png", include_bytes!("../../assets/logos/antigravity.png")),
+    ("logos/claude-white.png", include_bytes!("../../assets/logos/claude-white.png")),
+    ("logos/claude-black.png", include_bytes!("../../assets/logos/claude-black.png")),
+    ("logos/antigravity-white.png", include_bytes!("../../assets/logos/antigravity-white.png")),
+    ("logos/antigravity-black.png", include_bytes!("../../assets/logos/antigravity-black.png")),
     ("logos/openai-white.png", include_bytes!("../../assets/logos/openai-white.png")),
     ("logos/openai-black.png", include_bytes!("../../assets/logos/openai-black.png")),
     ("logos/xai-white.png", include_bytes!("../../assets/logos/xai-white.png")),
     ("logos/xai-black.png", include_bytes!("../../assets/logos/xai-black.png")),
 ];
 
-/// The bundled file for the logo `key` (`OtherAccount::logo`): colour marks
-/// have one file; a monochrome mark has a white one for dark surfaces and a
-/// black one for light ones. `None`: no such logo.
+/// The bundled mask for the logo `key` (`OtherAccount::logo`): white for
+/// dark surfaces, black for light ones. `None`: no such logo.
 pub fn logo_path(key: &str, dark: bool) -> Option<String> {
-    let mono = matches!(key, "openai" | "xai");
-    let path = if mono {
-        format!("logos/{key}-{}.png", if dark { "white" } else { "black" })
-    } else {
-        format!("logos/{key}.png")
-    };
+    let path = format!("logos/{key}-{}.png", if dark { "white" } else { "black" });
     Assets::get(&path).map(|_| path)
-}
-
-/// A logo is one the tint decides (white or black): AppKit draws it as a
-/// template image instead.
-pub fn logo_is_mono(key: &str) -> bool {
-    matches!(key, "openai" | "xai")
 }
 
 impl Assets {

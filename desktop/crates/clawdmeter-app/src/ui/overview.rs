@@ -383,10 +383,11 @@ fn others_card(t: &Theme, others: &[OtherAccount]) -> impl IntoElement {
                             .items_center()
                             .gap(px(8.))
                             .min_w_0()
-                            .children(
-                                super::logo_path(&o.logo, t.dark)
-                                    .map(|path| gpui::img(SharedString::from(path)).size(px(18.)).flex_shrink_0()),
-                            )
+                            // Dimmed like the row's numbers, as the panel's
+                            // template image is.
+                            .children(super::logo_path(&o.logo, t.dark).map(|path| {
+                                gpui::img(SharedString::from(path)).size(px(18.)).flex_shrink_0().opacity(0.7)
+                            }))
                             .child(div().text_size(px(15.)).text_color(t.text).truncate().child(o.name.clone())),
                     )
                     .child(div().flex_shrink_0().text_size(px(14.)).text_color(t.dim).child(summary)),

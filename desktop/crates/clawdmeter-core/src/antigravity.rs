@@ -17,8 +17,7 @@
 //!
 //! * **One group, one reading.** The groups share nothing (each has its own
 //!   weekly and 5-hour limit), so each is its own row: Gemini's is
-//!   "Antigravity", the third-party models' (Claude, GPT) is "Antigravity ·
-//!   Claude & GPT".
+//!   "Antigravity", the third-party models' (Claude, GPT) is "AGY · Claude & GPT".
 //! * **Remaining, not used.** The CLI reports the fraction left; the
 //!   reading is `100 - remaining`, rounded, never below 0 or above 100.
 //! * **A reset of 1970-01-01 is "not started"**, the CLI's way of saying the
@@ -42,7 +41,7 @@ pub const POLL_SECS: i64 = 300;
 /// One quota group's numbers, in the shape the list shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtraUsage {
-    /// "Antigravity" (the Gemini group) or "Antigravity · Claude & GPT".
+    /// "Antigravity" (the Gemini group) or "AGY · Claude & GPT".
     pub name: String,
     /// The 5-hour window's % used.
     pub session_pct: Option<u32>,
@@ -159,7 +158,7 @@ fn row_name(group: &str) -> String {
     if short.eq_ignore_ascii_case("gemini") {
         "Antigravity".to_owned()
     } else {
-        format!("Antigravity · {}", short.replace(" and ", " & "))
+        format!("AGY · {}", short.replace(" and ", " & "))
     }
 }
 
@@ -184,7 +183,7 @@ mod tests {
         assert_eq!(r.len(), 2);
         assert_eq!(r[0].name, "Antigravity");
         assert_eq!((r[0].week_pct, r[0].session_pct), (Some(38), Some(0)), "100 - remaining, rounded");
-        assert_eq!(r[1].name, "Antigravity · Claude & GPT");
+        assert_eq!(r[1].name, "AGY · Claude & GPT");
         assert_eq!(r[0].read_at, NOW);
     }
 
@@ -208,7 +207,7 @@ mod tests {
             {"window":"weekly","remaining_fraction":-0.2,"reset_time":"2026-12-13T09:28:50Z"},
             {"window":"5h","remaining_fraction":1.4,"reset_time":"2026-12-06T14:28:50Z"}]}]}}}"#;
         let r = parse(json, NOW).unwrap();
-        assert_eq!((r[0].name.as_str(), r[0].week_pct, r[0].session_pct), ("Antigravity · X", Some(100), Some(0)));
+        assert_eq!((r[0].name.as_str(), r[0].week_pct, r[0].session_pct), ("AGY · X", Some(100), Some(0)));
     }
 
     #[test]

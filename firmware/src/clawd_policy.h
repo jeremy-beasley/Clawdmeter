@@ -234,6 +234,20 @@ enum FaceAct { FACE_BLINK, FACE_DOUBLE_BLINK, FACE_GLANCE_LEFT, FACE_GLANCE_RIGH
 struct FacePlan { FaceAct act; uint32_t gap_ms; };
 FacePlan face_plan_next(ClawdRng* r, const ClawdTuning* t);
 
+// The screensaver face's look. Each screensaver rise (and each calm dip's
+// return) shows a different one; the tap peek is always CLASSIC.
+//   CLASSIC: the tall dark eyes; a blink is the > < squint.
+//   XX:      crossed-out eyes. Never blinks.
+//   SPIRAL:  dizzy square spirals. Never blinks.
+//   HAPPY:   the > < squint held; a blink is a brief flash of open eyes.
+enum FaceStyle { FACE_STYLE_CLASSIC, FACE_STYLE_XX, FACE_STYLE_SPIRAL, FACE_STYLE_HAPPY, FACE_STYLE_COUNT };
+// Never `prev` again (any style when prev is out of range).
+FaceStyle face_pick_style(int prev, ClawdRng* r);
+bool face_style_blinks(FaceStyle s);
+// face_plan_next for a style: a style that never blinks turns its blinks
+// into glances (same gap).
+FacePlan face_plan_next_for(FaceStyle s, ClawdRng* r, const ClawdTuning* t);
+
 // A resting glance (FACE_GLANCE_LEFT / RIGHT) as eye offset px. While the
 // face is curious about a tap (`tap_g` != 0, the peek_glance_px of it), a
 // glance goes back toward the tap peek_toward_pct of the time; otherwise it's

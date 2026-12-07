@@ -280,6 +280,23 @@ FacePlan face_plan_next(ClawdRng* r, const ClawdTuning* t) {
     return p;
 }
 
+FaceStyle face_pick_style(int prev, ClawdRng* r) {
+    int cand[FACE_STYLE_COUNT];
+    int n = 0;
+    for (int i = 0; i < FACE_STYLE_COUNT; i++)
+        if (i != prev) cand[n++] = i;
+    return (FaceStyle)cand[clawd_rng_next(r) % n];
+}
+
+bool face_style_blinks(FaceStyle s) { return s == FACE_STYLE_CLASSIC || s == FACE_STYLE_HAPPY; }
+
+FacePlan face_plan_next_for(FaceStyle s, ClawdRng* r, const ClawdTuning* t) {
+    FacePlan p = face_plan_next(r, t);
+    if (!face_style_blinks(s) && (p.act == FACE_BLINK || p.act == FACE_DOUBLE_BLINK))
+        p.act = (clawd_rng_next(r) & 1) ? FACE_GLANCE_LEFT : FACE_GLANCE_RIGHT;
+    return p;
+}
+
 int face_glance_px(FaceAct act, int glance_px, int tap_g, ClawdRng* r, const ClawdTuning* t) {
     if (tap_g != 0 && clawd_rng_chance(r, t->peek_toward_pct)) return tap_g;
     return act == FACE_GLANCE_LEFT ? -glance_px : glance_px;

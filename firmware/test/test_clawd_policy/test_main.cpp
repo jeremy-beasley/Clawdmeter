@@ -122,6 +122,39 @@ static void test_face_rhythm_is_irregular_with_some_double_blinks(void) {
     TEST_ASSERT_TRUE(glances > 200);
 }
 
+static void test_face_style_never_repeats_and_covers_all(void) {
+    ClawdRng r; clawd_rng_seed(&r, 99);
+    int seen[FACE_STYLE_COUNT] = {};
+    int prev = -1;
+    for (int i = 0; i < 400; i++) {
+        FaceStyle s = face_pick_style(prev, &r);
+        TEST_ASSERT_TRUE(s >= 0 && s < FACE_STYLE_COUNT);
+        TEST_ASSERT_NOT_EQUAL(prev, (int)s);
+        seen[s]++;
+        prev = s;
+    }
+    for (int i = 0; i < FACE_STYLE_COUNT; i++) TEST_ASSERT_TRUE(seen[i] > 40);
+}
+
+static void test_non_blinking_styles_glance_instead(void) {
+    ClawdRng r; clawd_rng_seed(&r, 5);
+    int glances = 0;
+    for (int i = 0; i < 500; i++) {
+        FacePlan p = face_plan_next_for(FACE_STYLE_XX, &r, &T);
+        TEST_ASSERT_TRUE(p.act == FACE_GLANCE_LEFT || p.act == FACE_GLANCE_RIGHT);
+        glances++;
+        p = face_plan_next_for(FACE_STYLE_SPIRAL, &r, &T);
+        TEST_ASSERT_TRUE(p.act == FACE_GLANCE_LEFT || p.act == FACE_GLANCE_RIGHT);
+    }
+    TEST_ASSERT_EQUAL(500, glances);
+    bool blinked = false;
+    for (int i = 0; i < 200; i++) {
+        FaceAct a = face_plan_next_for(FACE_STYLE_HAPPY, &r, &T).act;
+        if (a == FACE_BLINK || a == FACE_DOUBLE_BLINK) blinked = true;
+    }
+    TEST_ASSERT_TRUE(blinked);
+}
+
 static void test_far_eye_travels_further(void) {
     int l, r;
     face_eye_offsets(20, &l, &r);
@@ -390,6 +423,8 @@ int main(int, char**) {
     RUN_TEST(test_pick_never_repeats);
     RUN_TEST(test_jitter_stays_within_40_percent);
     RUN_TEST(test_face_rhythm_is_irregular_with_some_double_blinks);
+    RUN_TEST(test_face_style_never_repeats_and_covers_all);
+    RUN_TEST(test_non_blinking_styles_glance_instead);
     RUN_TEST(test_far_eye_travels_further);
     RUN_TEST(test_show_group_uses_base_rate_floored_at_active);
     RUN_TEST(test_show_variety_is_reachable_and_never_repeats);

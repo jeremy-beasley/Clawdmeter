@@ -13,6 +13,8 @@
 //   eyes: 44 x 120 px, centres 160 px apart, top at y 150
 //   arms (only while moving): 48 x 56 px nubs, top at y 240
 //   squint: u = 12 px cells, a 5-row chevron per eye (> <)
+//   x / spiral: 5x5 grids of 18 px cells, centred on the eye (the screensaver's
+//   other looks, FaceStyle in clawd_policy.h)
 //   glance: 20 px, far eye 1.5x
 // The rise and the drop are face_motion.cpp: straight up and down with a flat
 // top edge, arms on the rise, squash and stretch on the eyes, follow-through
@@ -29,12 +31,15 @@ static lv_obj_t* root = NULL; // == field.obj: full screen, never moves; the eye
 static lv_obj_t* eye_box[2];
 static lv_obj_t* eye_open[2];
 static lv_obj_t* squint[2][9];
+static lv_obj_t* glyph_x[2][9];
+static lv_obj_t* glyph_sp[2][17];
 
 static int W = 480, H = 480, mind = 480;
 static int eye_cx[2];        // eye centre x, px
 static int eye_top = 150;    // eye block top, px (below the body's top edge)
 static int eye_w0 = 44, eye_h0 = 120;
 static int box_w0 = 52, box_h0 = 120;
+static int gc = 14;          // glyph cell, px
 static int arm_top = 240;    // arm nub top, px (below the body's top edge)
 static int glance_px = 20;
 
@@ -65,26 +70,44 @@ static ClawdRng rng;
 // Last geometry handed to LVGL per eye, so an unchanged eye costs nothing.
 struct EyeBox { int x, y, w, h, ew, eh; bool solid; };   // solid: the box is exactly the open eye
 static EyeBox eye_last[2];
-static bool   squinting = false;
+// What an eye is drawing: the open rectangle, the > < chevron, or a glyph.
+enum EyeShape : uint8_t { SH_OPEN, SH_SQUINT, SH_X, SH_SPIRAL };
+static uint8_t   shape = SH_OPEN;
+static FaceStyle style = FACE_STYLE_CLASSIC;
+static int       forced_style = -1;   // serial / sim override; -1 rotates
+
+static uint8_t rest_shape(void) {
+    switch (style) {
+    case FACE_STYLE_XX:     return SH_X;
+    case FACE_STYLE_SPIRAL: return SH_SPIRAL;
+    case FACE_STYLE_HAPPY:  return SH_SQUINT;
+    default:                return SH_OPEN;
+    }
+}
+// What a blink shows: the squint, or for the happy face the eyes opening.
+static uint8_t blink_shape(void) { return style == FACE_STYLE_HAPPY ? SH_OPEN : SH_SQUINT; }
 
 static int S(int v) { return v * mind / 480; }
 
 static void apply_eyes(void);
 
-static void set_squint(bool on) {
-    if (on != squinting) {
-        // Squinting: the box widens to hold the chevron, sized before the
-        // chevron shows so it never draws clipped.
-        squinting = on;
+static void show(lv_obj_t* o, bool on) {
+    if (on) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void set_shape(uint8_t s) {
+    if (s != shape) {
+        // Anything but the open eye widens the box to hold the chevron or
+        // glyph, sized before it shows so it never draws clipped.
+        shape = s;
         apply_eyes();
     }
     for (int e = 0; e < 2; e++) {
-        if (on) lv_obj_add_flag(eye_open[e], LV_OBJ_FLAG_HIDDEN);
-        else    lv_obj_clear_flag(eye_open[e], LV_OBJ_FLAG_HIDDEN);
-        for (int i = 0; i < 9; i++) {
-            if (on) lv_obj_clear_flag(squint[e][i], LV_OBJ_FLAG_HIDDEN);
-            else    lv_obj_add_flag(squint[e][i], LV_OBJ_FLAG_HIDDEN);
-        }
+        show(eye_open[e], s == SH_OPEN);
+        for (lv_obj_t* o : squint[e])   if (o) show(o, s == SH_SQUINT);
+        for (lv_obj_t* o : glyph_x[e])  if (o) show(o, s == SH_X);
+        for (lv_obj_t* o : glyph_sp[e]) if (o) show(o, s == SH_SPIRAL);
     }
 }
 
@@ -127,7 +150,7 @@ static void set_eye_objs(void* ctx) {
         if (b.w != l.w || b.h != l.h) lv_obj_set_size(eye_box[e], b.w, b.h);
         if (b.ew != l.ew || b.eh != l.eh) {
             lv_obj_set_size(eye_open[e], b.ew, b.eh);
-            lv_obj_set_pos(eye_open[e], squinting ? S(30) - b.ew / 2 : 0, 0);
+            lv_obj_set_pos(eye_open[e], shape != SH_OPEN ? S(30) - b.ew / 2 : 0, 0);
         }
         if (b.x != l.x || b.y != l.y) lv_obj_set_pos(eye_box[e], b.x, b.y);
     }
@@ -156,7 +179,8 @@ static void apply_eyes(void) {
         const int cx = eye_cx[e] + dx[e];
         const int cy = pose.y + eye_top + eye_h0 / 2 + pose.eye_dy;
         EyeBox& b = eye_next[e];
-        if (squinting) { b.x = cx - S(30); b.y = cy - eye_h0 / 2; b.w = box_w0; b.h = box_h0; b.ew = eye_w0; b.eh = eye_h0; b.solid = false; }
+        if (shape == SH_SQUINT) { b.x = cx - S(30); b.y = cy - eye_h0 / 2; b.w = box_w0; b.h = box_h0; b.ew = eye_w0; b.eh = eye_h0; b.solid = false; }
+        else if (shape != SH_OPEN) { b.x = cx - box_w0 / 2; b.y = cy - box_h0 / 2; b.w = box_w0; b.h = box_h0; b.ew = eye_w0; b.eh = eye_h0; b.solid = false; }
         else           { b.x = cx - w / 2; b.y = cy - h / 2;      b.w = w;      b.h = h;      b.ew = w;      b.eh = h;      b.solid = true; }
     }
     bool changed = false, quiet = true;
@@ -220,8 +244,15 @@ void face_init(void) {
     // The box spans the open eye and the squint chevron (which reaches 2u
     // past the eye's right edge); its children are box-local. Kept tight:
     // moving it redraws its whole area every frame of a rise.
+    gc = S(18) > 0 ? S(18) : 1;
     box_w0 = S(52) > 6 * u ? S(52) : 6 * u;
     box_h0 = S(120) > S(20) + 9 * u ? S(120) : S(20) + 9 * u;
+    if (box_w0 < 5 * gc) box_w0 = 5 * gc;
+    if (box_h0 < 5 * gc) box_h0 = 5 * gc;
+    const int gx0 = (box_w0 - 5 * gc) / 2, gy0 = (box_h0 - 5 * gc) / 2;
+    // 5x5 glyphs. X: both diagonals. Spiral: in from the top-left edge,
+    // clockwise to the centre (the right eye mirrored).
+    static const char* const SPIRAL[5] = { "XXXXX", "X....", "X.XXX", "X...X", "XXXXX" };
     for (int e = 0; e < 2; e++) {
         eye_box[e] = lv_obj_create(root);
         lv_obj_remove_style_all(eye_box[e]);
@@ -237,11 +268,20 @@ void face_init(void) {
             if (i < 4)
                 squint[e][5 + i] = rect(eye_box[e], dx, S(20) + (8 - i) * u, 2 * u, u, COL_EYE);
         }
+        int nx = 0, ns = 0;
+        for (int r = 0; r < 5; r++) {
+            for (int c = 0; c < 5; c++) {
+                if ((c == r || c == 4 - r) && nx < 9)
+                    glyph_x[e][nx++] = rect(eye_box[e], gx0 + c * gc, gy0 + r * gc, gc, gc, COL_EYE);
+                if (SPIRAL[r][e == 0 ? c : 4 - c] == 'X' && ns < 17)
+                    glyph_sp[e][ns++] = rect(eye_box[e], gx0 + c * gc, gy0 + r * gc, gc, gc, COL_EYE);
+            }
+        }
         eye_last[e] = { INT32_MIN, 0, box_w0, box_h0, -1, -1, false };   // forces the first placement
     }
     pose = gone_pose();
     place_eyes(0);
-    set_squint(false);
+    set_shape(SH_OPEN);
     clawd_rng_seed(&rng, millis() ^ 0xFACE);
 }
 
@@ -309,24 +349,30 @@ static void start_motion(FaceMove m) {
     lv_anim_start(&a);
 }
 
-static void rise(int interest) {
+// The look the face wears for this rise. The peek is always classic.
+static void rise(int interest, bool peek) {
     if (!root) return;
+    style = peek ? FACE_STYLE_CLASSIC
+                 : forced_style >= 0 ? (FaceStyle)forced_style
+                                     : face_pick_style(style, &rng);
     interest_g = interest;
     blink_phase = 0; glance_phase = 0;
-    set_squint(false);
+    set_shape(rest_shape());
     lv_anim_delete(&glance_cur, NULL);
     glance_cur = 0;
     start_motion(FACE_MOVE_RISE);
     next_act_at = millis() + face_motion_duration(FACE_MOVE_RISE) + 1200;
 }
 
-void face_rise(void) { rise(0); }
+void face_rise(void) { rise(0, false); }
+
+void face_force_style(int s) { forced_style = s >= 0 && s < FACE_STYLE_COUNT ? s : -1; }
 
 // A peek: curious about where you tapped, so its resting glances keep going
 // back there.
 void face_rise_toward(int x) {
     const int g = peek_glance_px(x, W, glance_px * 3 / 2);
-    rise(g != 0 ? g : 1);
+    rise(g != 0 ? g : 1, true);
 }
 
 void face_drop(void) {
@@ -334,7 +380,7 @@ void face_drop(void) {
     resting = false;
     // Eyes open and front-facing as it goes: he's looking at you, then away.
     blink_phase = 0;
-    set_squint(false);
+    set_shape(rest_shape());
     lv_anim_delete(&glance_cur, NULL);
     glance_phase = 0; glance_cur = 0;
     interest_g = 0;
@@ -348,7 +394,7 @@ void face_hide_now(void) {
     if (moving) perf_end(perf_window());
     moving = false; resting = false;
     blink_phase = 0; glance_phase = 0; glance_cur = 0; interest_g = 0;
-    set_squint(false);
+    set_shape(rest_shape());
     rest_hidden();
 }
 
@@ -357,11 +403,11 @@ bool face_moving(void)  { return moving; }
 bool face_busy(void)    { return moving || blink_phase != 0 || glance_phase != 0; }
 
 void face_blink(bool twice) {
-    if (!visible) return;
+    if (!visible || !face_style_blinks(style)) return;
     blink_twice = twice;
     blink_phase = 1;
     blink_until = millis() + BLINK_MS;
-    set_squint(true);
+    set_shape(blink_shape());
 }
 
 void face_apply_theme(void) {
@@ -369,7 +415,9 @@ void face_apply_theme(void) {
     field.color = COL_FACE;
     for (int e = 0; e < 2; e++) {
         lv_obj_set_style_bg_color(eye_open[e], COL_EYE, 0);
-        for (lv_obj_t* o : squint[e]) if (o) lv_obj_set_style_bg_color(o, COL_EYE, 0);
+        for (lv_obj_t* o : squint[e])   if (o) lv_obj_set_style_bg_color(o, COL_EYE, 0);
+        for (lv_obj_t* o : glyph_x[e])  if (o) lv_obj_set_style_bg_color(o, COL_EYE, 0);
+        for (lv_obj_t* o : glyph_sp[e]) if (o) lv_obj_set_style_bg_color(o, COL_EYE, 0);
     }
     lv_obj_invalidate(root);   // the body is drawn from field.color
 }
@@ -423,11 +471,11 @@ void face_tick(void) {
 
     if (blink_phase && (int32_t)(now - blink_until) >= 0) {
         if (blink_phase == 1 && blink_twice) {
-            blink_phase = 2; blink_until = now + BLINK_GAP; set_squint(false);
+            blink_phase = 2; blink_until = now + BLINK_GAP; set_shape(rest_shape());
         } else if (blink_phase == 2) {
-            blink_phase = 3; blink_until = now + BLINK_MS; set_squint(true);
+            blink_phase = 3; blink_until = now + BLINK_MS; set_shape(blink_shape());
         } else {
-            blink_phase = 0; set_squint(false);
+            blink_phase = 0; set_shape(rest_shape());
         }
     }
     if (glance_phase == 2 && (int32_t)(now - glance_until) >= 0) {
@@ -437,7 +485,7 @@ void face_tick(void) {
 
     if (!resting || moving || blink_phase || glance_phase) return;
     if ((int32_t)(now - next_act_at) < 0) return;
-    const FacePlan p = face_plan_next(&rng, &clawd_tuning());
+    const FacePlan p = face_plan_next_for(style, &rng, &clawd_tuning());
     switch (p.act) {
     case FACE_BLINK:         face_blink(false); break;
     case FACE_DOUBLE_BLINK:  face_blink(true); break;

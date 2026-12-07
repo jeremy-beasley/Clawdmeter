@@ -220,6 +220,7 @@ void face_rise(void) { f_state = F_RISING; f_until = now() + 860; }
 void face_rise_toward(int) { face_rise(); }
 void face_drop(void) { f_state = F_DROPPING; f_until = now() + 510; }
 void face_hide_now(void) { f_state = F_HIDDEN; }
+void face_force_style(int) {}
 bool face_visible(void) { return f_state != F_HIDDEN; }
 bool face_moving(void) { return f_state == F_RISING || f_state == F_DROPPING; }
 bool face_busy(void) { return face_moving() || !done(f_busy_until); }

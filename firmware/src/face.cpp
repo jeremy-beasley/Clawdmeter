@@ -23,8 +23,12 @@
 #define BLINK_GAP  140
 #define GLANCE_MS  280
 
-#define COL_FACE   theme_color(TH_CLAWD)      // Clawd orange by default
-#define COL_EYE    theme_color(TH_EYE)
+#define COL_CLAWD  theme_color(TH_CLAWD)      // Clawd orange by default
+// Inverted (the screensaver only, never a peek): a black field, eyes in Clawd's colour.
+static bool invert_pref = false;   // the setting (`fi`)
+static bool inverted = false;      // what's drawn now: the setting, except on a peek
+#define COL_FACE   (inverted ? lv_color_black() : COL_CLAWD)
+#define COL_EYE    (inverted ? COL_CLAWD : theme_color(TH_EYE))
 
 static Field     field;      // the body + arms: redraws only what changes
 static lv_obj_t* root = NULL; // == field.obj: full screen, never moves; the eyes are its children
@@ -74,6 +78,7 @@ static EyeBox eye_last[2];
 enum EyeShape : uint8_t { SH_OPEN, SH_SQUINT, SH_X, SH_SPIRAL };
 static uint8_t   shape = SH_OPEN;
 static FaceStyle style = FACE_STYLE_CLASSIC;
+static bool      style_is_peek = false;
 static int       forced_style = -1;   // serial / sim override; -1 rotates
 
 static uint8_t rest_shape(void) {
@@ -90,6 +95,7 @@ static uint8_t blink_shape(void) { return style == FACE_STYLE_HAPPY ? SH_OPEN : 
 static int S(int v) { return v * mind / 480; }
 
 static void apply_eyes(void);
+static void restyle(void);
 
 static void show(lv_obj_t* o, bool on) {
     if (on) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
@@ -355,6 +361,9 @@ static void rise(int interest, bool peek) {
     style = peek ? FACE_STYLE_CLASSIC
                  : forced_style >= 0 ? (FaceStyle)forced_style
                                      : face_pick_style(style, &rng);
+    style_is_peek = peek;
+    const bool want = invert_pref && !peek;
+    if (want != inverted) { inverted = want; restyle(); }
     interest_g = interest;
     blink_phase = 0; glance_phase = 0;
     set_shape(rest_shape());
@@ -410,7 +419,7 @@ void face_blink(bool twice) {
     set_shape(blink_shape());
 }
 
-void face_apply_theme(void) {
+static void restyle(void) {
     if (!root) return;
     field.color = COL_FACE;
     for (int e = 0; e < 2; e++) {
@@ -420,6 +429,16 @@ void face_apply_theme(void) {
         for (lv_obj_t* o : glyph_sp[e]) if (o) lv_obj_set_style_bg_color(o, COL_EYE, 0);
     }
     lv_obj_invalidate(root);   // the body is drawn from field.color
+}
+
+void face_apply_theme(void) { restyle(); }
+
+void face_set_invert(bool on) {
+    invert_pref = on;
+    // A peek in progress stays classic; the next screensaver rise picks it up.
+    if (!face_visible() || style_is_peek) return;
+    inverted = on;
+    restyle();
 }
 
 void face_set_resting(bool on) {

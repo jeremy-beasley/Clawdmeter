@@ -26,15 +26,17 @@ void clawd_prefs_init(void) {
     const int lively = prefs.getUChar("lively", CLAWD_LIVELINESS_DEFAULT);
     const int attn = prefs.getUChar("attn_anim", CLAWD_ATTN_ANIM_DEFAULT_S);
     const bool pace = prefs.getUChar("pace_mark", 0) != 0;
+    const bool inv = prefs.getUChar("face_inv", 0) != 0;
     for (int i = 0; i < BTN_SLOT_COUNT; i++)
         btn_actions[i] = button_action_clamp(prefs.getInt(BTN_KEYS[i], BTN_DEFAULTS[i]), BTN_DEFAULTS[i]);
     prefs.end();
     director_set_liveliness(clawd_liveliness_clamp(lively));
     director_set_attn_anim(clawd_attn_anim_clamp(attn));
     pace_marker_set(pace);
+    face_invert_set(inv);
     Serial.printf("Device prefs init: liveliness %d, attention animation %d s, pace marker %s, "
-                  "buttons 0x%lx 0x%lx 0x%lx\n",
-                  clawd_liveliness(), clawd_attn_anim(), pace ? "on" : "off",
+                  "face invert %s, buttons 0x%lx 0x%lx 0x%lx\n",
+                  clawd_liveliness(), clawd_attn_anim(), pace ? "on" : "off", inv ? "on" : "off",
                   (unsigned long)btn_actions[0], (unsigned long)btn_actions[1], (unsigned long)btn_actions[2]);
 }
 
@@ -95,6 +97,18 @@ void pace_marker_set(bool on) {
 }
 
 bool pace_marker_get(void) { return pace_marker; }
+
+static bool face_invert = false;
+
+void face_invert_set(bool on) {
+    face_set_invert(on);
+    if (on == face_invert) return;
+    face_invert = on;
+    save("face_inv", on ? 1 : 0);
+    Serial.printf("Face invert: %s\n", on ? "on" : "off");
+}
+
+bool face_invert_get(void) { return face_invert; }
 
 void button_action_set(ButtonSlot slot, int32_t action) {
     if (slot < 0 || slot >= BTN_SLOT_COUNT) return;

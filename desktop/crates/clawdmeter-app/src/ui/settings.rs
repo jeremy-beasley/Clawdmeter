@@ -735,6 +735,19 @@ impl SettingsView {
                 });
             }),
         ));
+        let me = cx.entity().downgrade();
+        let invert = self.settings.face_invert;
+        pane = pane.child(field(
+            t,
+            "Invert screensaver face",
+            "A black screen with Clawd-coloured eyes. The face you get by tapping the meters stays as it is.",
+            toggle(t, "face-invert", invert, true, move |_, _, cx| {
+                let _ = me.update(cx, |v, cx| {
+                    v.save(|s, _| s.face_invert = !invert);
+                    cx.notify();
+                });
+            }),
+        ));
         if let Some(buttons) = self.buttons_field(t, board, cx) {
             pane = pane.child(buttons);
         }

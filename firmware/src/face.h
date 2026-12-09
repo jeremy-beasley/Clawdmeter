@@ -34,6 +34,7 @@ bool face_busy(void);          // moving, blinking or glancing
 
 void face_blink(bool twice);   // the noticing beat
 void face_set_resting(bool on);// irregular blinks + glances while up
+void face_set_invert(bool on); // black field, Clawd-colour eyes: the screensaver only (a peek stays classic)
 void face_apply_theme(void);   // pick up a new palette (TH_CLAWD, TH_EYE)
 // Look toward screen x (a tap): the eyes glance proportionally (up to 1.5x
 // the resting glance, far eye 1.5x on top), hold for hold_ms, then come back

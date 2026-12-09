@@ -258,6 +258,8 @@ costs a little more than the solid classic eyes. `face_plan_next_for` in the
 policy swaps a non-blinking look's blinks for glances. `clawd face <0-3>`
 (serial or `SIM_CMDS`) pins the look for QA; `clawd face -1` rotates again.
 
+**Inverted** (`fi`, the app's "Invert screensaver face"): the screensaver face is a black field with the eyes in the Clawd colour (arms too are black). The peek never inverts, even with the setting on. `face_invert [0|1]` over serial sets it for QA.
+
 ## The face's motion
 
 The face is Clawd's body seen up close, so when it comes up to the glass and

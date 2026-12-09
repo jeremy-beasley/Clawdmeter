@@ -142,6 +142,16 @@ static void test_pace_marker(void) {
     TEST_ASSERT_EQUAL_INT(1, d.pace_marker);
 }
 
+static void test_face_invert(void) {
+    UsageData d;
+    TEST_ASSERT_TRUE(payload_parse("{\"ok\":true}", &d, nullptr));
+    TEST_ASSERT_EQUAL_INT(-1, d.face_invert);      // absent: keep the saved setting
+    TEST_ASSERT_TRUE(payload_parse("{\"fi\":1}", &d, nullptr));
+    TEST_ASSERT_EQUAL_INT(1, d.face_invert);
+    TEST_ASSERT_TRUE(payload_parse("{\"fi\":0}", &d, nullptr));
+    TEST_ASSERT_EQUAL_INT(0, d.face_invert);
+}
+
 static void test_button_actions(void) {
     UsageData d;
     TEST_ASSERT_TRUE(payload_parse("{\"ok\":true}", &d, nullptr));
@@ -325,6 +335,7 @@ int main(void) {
     RUN_TEST(test_liveliness);
     RUN_TEST(test_attention_animation);
     RUN_TEST(test_pace_marker);
+    RUN_TEST(test_face_invert);
     RUN_TEST(test_button_actions);
     RUN_TEST(test_theme);
     RUN_TEST(test_fable_weekly);

@@ -228,6 +228,11 @@ static void check_serial_cmd() {
                               (long)button_action_get(BTN_SLOT_SECONDARY),
                               (long)button_action_get(BTN_SLOT_PWR));
             }
+            else if (strcmp(cmd_buf, "face_invert") == 0 || strncmp(cmd_buf, "face_invert ", 12) == 0) {
+                // QA: `face_invert [0|1]` (until the app sends its own).
+                if (cmd_buf[11] == ' ') face_invert_set(atoi(cmd_buf + 12) != 0);
+                Serial.printf("{\"face_invert\":%s}\n", face_invert_get() ? "true" : "false");
+            }
             else if (strcmp(cmd_buf, "pace_marker") == 0 || strncmp(cmd_buf, "pace_marker ", 12) == 0) {
                 // QA: `pace_marker [0|1]` (until the app sends its own).
                 if (cmd_buf[11] == ' ') pace_marker_set(atoi(cmd_buf + 12) != 0);
@@ -603,6 +608,7 @@ void loop() {
                 sound_hal_chime();
             }
             if (usage.pace_marker >= 0) pace_marker_set(usage.pace_marker != 0);
+            if (usage.face_invert >= 0) face_invert_set(usage.face_invert != 0);
             if (usage.btn_primary >= 0)   button_action_set(BTN_SLOT_PRIMARY, usage.btn_primary);
             if (usage.btn_secondary >= 0) button_action_set(BTN_SLOT_SECONDARY, usage.btn_secondary);
             if (usage.btn_pwr >= 0)       button_action_set(BTN_SLOT_PWR, usage.btn_pwr);

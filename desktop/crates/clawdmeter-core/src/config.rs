@@ -515,6 +515,9 @@ pub struct Settings {
     pub attention_anim: AttentionAnim,
     /// Pace marker on the device's usage bars (`pm`, default off).
     pub pace_marker: bool,
+    /// The screensaver face inverted: black field, Clawd-colour eyes
+    /// (`face_invert`, sent as `fi`, default off).
+    pub face_invert: bool,
     /// The main meter's percentage beside the macOS menu bar icon
     /// (`menu_bar_usage`, default off).
     pub menu_bar_usage: bool,
@@ -705,6 +708,7 @@ impl Settings {
             liveliness: cfg.get("liveliness").map(parse_liveliness).unwrap_or(DEFAULT_LIVELINESS),
             attention_anim: cfg.get("attention_anim").map(AttentionAnim::parse).unwrap_or_default(),
             pace_marker: on_off(cfg.get("pace_marker"), false),
+            face_invert: on_off(cfg.get("face_invert"), false),
             menu_bar_usage: on_off(cfg.get("menu_bar_usage"), false),
             buttons: Button::ALL.map(|b| {
                 cfg.get(b.config_key()).map_or(b.default_action(), |v| ButtonAction::parse(v, b.default_action()))
@@ -814,6 +818,7 @@ impl Settings {
             ("alert_chime", "beep", self.alert_chime, current.alert_chime),
             ("desktop_chime", "", self.desktop_chime, current.desktop_chime),
             ("pace_marker", "", self.pace_marker, current.pace_marker),
+            ("face_invert", "", self.face_invert, current.face_invert),
             ("menu_bar_usage", "", self.menu_bar_usage, current.menu_bar_usage),
         ] {
             if now != was {
@@ -1352,6 +1357,20 @@ mod tests {
         s.theme = DeviceTheme::default();
         s.apply_to(&mut cfg, &paths());
         assert!(cfg.get("theme").is_none());
+    }
+
+    #[test]
+    fn face_invert() {
+        assert!(!settings("").face_invert, "off by default");
+        assert!(settings("face_invert = on\n").face_invert);
+
+        let mut cfg = ConfigFile::parse("");
+        let mut s = Settings::from_config(&cfg, &paths(), None);
+        s.apply_to(&mut cfg, &paths());
+        assert!(cfg.get("face_invert").is_none(), "the default stays out of the file");
+        s.face_invert = true;
+        s.apply_to(&mut cfg, &paths());
+        assert_eq!(cfg.get("face_invert"), Some("on"));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! Keys match `payload_parse()` in `firmware/src/payload.cpp`, in the order
 //! the old daemons wrote them, plus the Fable weekly % `wf`, the Codex keys
 //! `pv`, `rc`, `rx`, the additive fast-clock fields `a`, `e`, `es`, `n`, `rp`
-//! and the device settings `lv`, `aa`, `pm`, `k1`–`k3`, `th` and `fc` (old
+//! and the device settings `lv`, `aa`, `pm`, `fi`, `k1`–`k3`, `th` and `fc` (old
 //! firmware ignores unknown keys).
 
 use chrono::{DateTime, Datelike, Months, TimeZone, Utc};
@@ -112,6 +112,10 @@ pub struct Payload {
     /// value it got.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pm: Option<u8>,
+    /// 1 = the screensaver face drawn inverted: a black field with Clawd-colour
+    /// eyes. The tap peek stays classic. The device keeps the last value it got.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fi: Option<u8>,
     /// What the primary button does ([`crate::buttons::ButtonAction::code`]).
     /// The device keeps the last value it got.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -137,7 +141,7 @@ pub struct Payload {
 /// Every key [`Payload`] can emit, in serialization order.
 pub const PAYLOAD_KEYS: &[&str] = &[
     "s", "sr", "w", "wr", "wf", "st", "acct", "pv", "rc", "rx", "tp", "pd", "rd", "t", "tf", "c", "ok", "b", "m", "x",
-    "a", "e", "es", "n", "rp", "lv", "aa", "pm", "k1", "k2", "k3", "th", "fc",
+    "a", "e", "es", "n", "rp", "lv", "aa", "pm", "fi", "k1", "k2", "k3", "th", "fc",
 ];
 
 /// The fast-clock keys added in v0.4 (old firmware ignores them).
@@ -669,6 +673,7 @@ mod tests {
             lv: Some(5),
             aa: Some(120),
             pm: Some(1),
+            fi: Some(1),
             k1: Some(chord),
             k2: Some(chord),
             k3: Some(chord),
@@ -711,6 +716,7 @@ mod tests {
             lv: Some(3),
             aa: Some(120),
             pm: Some(1),
+            fi: Some(1),
             k1: Some(1),
             k2: Some(2),
             k3: Some(6),

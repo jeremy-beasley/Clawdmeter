@@ -212,6 +212,12 @@ Per account (`probe.rs`, `oauth.rs`):
   or none readable, it falls back to `claude -p /usage` (Claude Code
   refreshes its own token, and that doesn't start a window), under the same
   backoff.
+- **Signed out** (`UsageError::NotLoggedIn`): Claude Code answers `/usage`
+  with no usage lines when signed out, as when rate-limited, so
+  `usage::poll_account` then asks `claude auth status`. Only an explicit
+  `"loggedIn": false` counts. The account stays in `EngineStatus::others`
+  without numbers ("Signed out" in the panel and Overview) while another one
+  is shown.
 - **The probe must never start a window** (owner's rule). `choose_source`
   allows it only when the last known five-hour reset is more than 5 min away,
   or a prompt/tool event from that account came after it, within 5 h

@@ -96,6 +96,9 @@ pub struct EngineStatus {
     pub stale: bool,
     /// Every account failed with a login problem.
     pub logged_out: bool,
+    /// The shown account is a Claude account that is signed out: its numbers
+    /// are the last ones read before that.
+    pub signed_out: bool,
     /// Per-account last error, for the settings window.
     pub errors: Vec<AccountError>,
     /// An attention alert is up.
@@ -118,8 +121,9 @@ pub struct EngineStatus {
     pub paused_until: Option<i64>,
     /// The shown account is being polled.
     pub polling: bool,
-    /// Every other account that has a reading, in path order: the panel and
-    /// the Overview list them under the shown one.
+    /// Every other account that has a reading, and every signed-out Claude
+    /// account, in path order: the panel and the Overview list them under the
+    /// shown one.
     pub others: Vec<OtherReading>,
 }
 
@@ -130,10 +134,12 @@ pub struct OtherReading {
     pub dir: PathBuf,
     /// Whose usage it is.
     pub provider: Provider,
-    /// Its last successful reading.
-    pub reading: UsageReading,
+    /// Its last successful reading; `None` while it is signed out.
+    pub reading: Option<UsageReading>,
     /// Seconds since it was read.
-    pub age_secs: i64,
+    pub age_secs: Option<i64>,
+    /// A Claude account that needs signing in to again.
+    pub signed_out: bool,
 }
 
 /// The daemon state machine.
@@ -629,6 +635,12 @@ impl Engine {
             && self.settings.codex_dirs.iter().all(|d| error(d).is_some_and(codex_signed_out))
     }
 
+    /// This Claude account's latest answer is that it's signed out.
+    fn claude_signed_out(&self, dir: &PathBuf) -> bool {
+        !self.is_codex(dir)
+            && self.accounts.get(dir).is_some_and(|a| matches!(a.last_error, Some(UsageError::NotLoggedIn(_))))
+    }
+
     /// Pick the shown account after new results. Returns whether it has
     /// numbers read in this cycle (a real poll).
     fn choose_active(&mut self, now: i64, ok_dirs: &[PathBuf], rekinded: &[PathBuf]) -> bool {
@@ -877,6 +889,7 @@ impl Engine {
             age_secs: st.and_then(|a| a.age(now)),
             stale: self.stale(now),
             logged_out: self.logged_out,
+            signed_out: self.active.as_ref().is_some_and(|a| self.claude_signed_out(a)),
             errors: self
                 .accounts
                 .iter()
@@ -933,11 +946,15 @@ impl Engine {
                 .iter()
                 .filter(|(k, _)| self.active.as_ref() != Some(*k))
                 .filter_map(|(k, a)| {
-                    Some(OtherReading {
+                    // With every account signed out the status says so itself.
+                    let signed_out = !self.logged_out && self.claude_signed_out(k);
+                    let reading = a.last.clone().filter(|_| !signed_out);
+                    (signed_out || reading.is_some()).then(|| OtherReading {
                         dir: k.clone(),
                         provider: self.provider(k),
-                        reading: a.last.clone()?,
-                        age_secs: a.age(now)?,
+                        age_secs: a.age(now).filter(|_| reading.is_some()),
+                        reading,
+                        signed_out,
                     })
                 })
                 .collect(),
@@ -1756,9 +1773,32 @@ mod tests {
         assert_eq!(st.active_account, Some(claude));
         let [o] = st.others.as_slice() else { panic!("one other account") };
         assert_eq!(
-            (&o.dir, o.provider, o.reading.week.as_ref().map(|w| w.pct), o.age_secs),
-            (&cx, Provider::Codex, Some(30), 10)
+            (&o.dir, o.provider, o.reading.as_ref().and_then(|r| r.week.as_ref()).map(|w| w.pct), o.age_secs),
+            (&cx, Provider::Codex, Some(30), Some(10))
         );
+    }
+
+    // A signed-out Claude account stays in the list, with no numbers, while
+    // Codex is shown: also after a restart, when it has never been read.
+    #[test]
+    fn a_signed_out_claude_account_is_listed_beside_codex() {
+        let mut e = Engine::new(settings("codex_dirs = ~/.codex\n"));
+        let (claude, cx) = (PathBuf::from("/h/.claude"), PathBuf::from("/h/.codex"));
+        let out = || vec![(PathBuf::from("/h/.claude"), Err::<UsageReading, _>(UsageError::NotLoggedIn("x".into())))];
+        e.on_poll_results(T0, out());
+        e.on_codex_results(T0 + 1, vec![(cx.clone(), codex_ok(30))]);
+        let st = e.status(T0 + 2);
+        assert_eq!((st.active_account, st.logged_out, st.signed_out), (Some(cx), false, false));
+        let [o] = st.others.as_slice() else { panic!("one other account") };
+        assert_eq!((&o.dir, o.signed_out, &o.reading, o.age_secs), (&claude, true, &None, None));
+        // Signed in again: its numbers are back.
+        e.on_poll_results(T0 + 200, vec![(claude.clone(), Ok(reading(10)))]);
+        let st = e.status(T0 + 200);
+        assert!(!st.signed_out && st.others.iter().all(|o| !o.signed_out));
+        // Signed out while it's the shown one, with numbers read before.
+        assert_eq!(st.active_account, Some(claude));
+        e.on_poll_results(T0 + 400, out());
+        assert!(e.status(T0 + 400).signed_out);
     }
 
     // A Codex account polls on its own track (never in the Claude plan),

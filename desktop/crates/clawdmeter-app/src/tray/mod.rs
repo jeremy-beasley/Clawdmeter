@@ -382,6 +382,14 @@ impl Items {
         self.status.set_text(format!("Clawdmeter · {label}"));
         let account = snap.account.as_deref().map(|a| crate::tilde(a, &paths.home));
         self.account.set_text(match (account, snap.age(now)) {
+            (Some(a), _) if snap.signed_out => format!("{a} · signed out"),
+            // The native menus list no other accounts, so a signed-out one
+            // joins this line.
+            (Some(a), Some(age)) if snap.others.iter().any(|o| o.signed_out) => {
+                let out: Vec<String> =
+                    snap.others.iter().filter(|o| o.signed_out).map(|o| format!("{}: signed out", o.name)).collect();
+                format!("{a} · updated {} · {}", crate::ago(age), out.join(" · "))
+            }
             (Some(a), Some(age)) => format!("{a} · updated {}", crate::ago(age)),
             (Some(a), None) => a,
             (None, _) if snap.logged_out => "Open Claude Code to sign in".into(),

@@ -92,6 +92,36 @@ pub struct OtherAccount {
     /// (`ui::logo_path`); empty: none.
     #[serde(default)]
     pub logo: String,
+    /// A Claude account that is signed out: the row says so in place of
+    /// numbers.
+    #[serde(default)]
+    pub signed_out: bool,
+}
+
+impl OtherAccount {
+    /// The windows its row shows, "Spend" alone on a spend-capped account.
+    pub fn windows(&self) -> Vec<(&'static str, u32)> {
+        match self.spend_pct {
+            Some(sp) => vec![("Spend", sp)],
+            None => [("Session", self.session_pct), ("Weekly", self.week_pct)]
+                .into_iter()
+                .filter_map(|(label, pct)| Some((label, pct?)))
+                .collect(),
+        }
+    }
+
+    /// "Session 42% · Weekly 18%", "Signed out" or "No data yet": never a
+    /// zero for a missing number.
+    pub fn summary(&self) -> String {
+        let windows = self.windows();
+        if self.signed_out {
+            "Signed out".into()
+        } else if windows.is_empty() {
+            "No data yet".into()
+        } else {
+            windows.iter().map(|(l, p)| format!("{l} {p}%")).collect::<Vec<_>>().join(" · ")
+        }
+    }
 }
 
 /// The list rows for the accounts that aren't shown: a provider name, which
@@ -102,23 +132,25 @@ fn other_accounts(others: &[clawdmeter_core::OtherReading], now: i64) -> Vec<Oth
     others
         .iter()
         .map(|o| {
-            let r = &o.reading;
+            let r = o.reading.as_ref();
+            let (session, week) = (r.and_then(|r| r.session.as_ref()), r.and_then(|r| r.week.as_ref()));
             let same = others.iter().filter(|x| x.provider == o.provider).count() > 1;
             let name = match o.dir.file_name().and_then(|n| n.to_str()) {
                 Some(dir) if same => format!("{} · {dir}", kind(o.provider)),
                 _ => kind(o.provider).to_owned(),
             };
-            let spend = r.meter_kind() == MeterKind::Spend;
+            let spend = r.is_some_and(|r| r.meter_kind() == MeterKind::Spend);
             OtherAccount {
                 name,
                 codex: o.provider == Provider::Codex,
-                session_pct: (!spend && !r.no_session_limit()).then(|| r.session_pct()),
-                week_pct: r.week.as_ref().map(|w| w.pct),
-                spend_pct: spend.then(|| r.session_pct()),
-                session_resets_at: r.session.as_ref().and_then(|w| w.resets_at).map(|t| t.timestamp()),
-                week_resets_at: r.week.as_ref().and_then(|w| w.resets_at).map(|t| t.timestamp()),
-                read_at: Some(now - o.age_secs),
+                session_pct: r.filter(|r| !spend && !r.no_session_limit()).map(|r| r.session_pct()),
+                week_pct: week.map(|w| w.pct),
+                spend_pct: r.filter(|_| spend).map(|r| r.session_pct()),
+                session_resets_at: session.and_then(|w| w.resets_at).map(|t| t.timestamp()),
+                week_resets_at: week.and_then(|w| w.resets_at).map(|t| t.timestamp()),
+                read_at: o.age_secs.map(|a| now - a),
                 logo: if o.provider == Provider::Codex { "openai" } else { "claude" }.to_owned(),
+                signed_out: o.signed_out,
             }
         })
         .collect()
@@ -139,6 +171,7 @@ fn extra_account(x: &clawdmeter_core::extras::ExtraUsage, now: i64) -> OtherAcco
         week_resets_at: x.week_resets_at,
         read_at: Some(x.read_at),
         logo: x.logo.to_owned(),
+        signed_out: false,
     }
 }
 
@@ -172,6 +205,9 @@ pub struct StatusSnapshot {
     pub stale: bool,
     /// Every account is logged out.
     pub logged_out: bool,
+    /// The shown Claude account is signed out (its numbers are old).
+    #[serde(default)]
+    pub signed_out: bool,
     /// Per-account errors.
     pub errors: Vec<AccountError>,
     /// Attention alert up.
@@ -267,6 +303,7 @@ impl StatusSnapshot {
             read_at: e.age_secs.map(|a| now - a),
             stale: e.stale,
             logged_out: e.logged_out,
+            signed_out: e.signed_out,
             errors: e
                 .errors
                 .iter()

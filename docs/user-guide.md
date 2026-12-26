@@ -436,6 +436,9 @@ device address to try first.
 - **Cannot reconnect:** check pairing in your OS's Bluetooth settings.
   On the LCD-4, hold the pairing hint on the touchscreen for five seconds
   to clear pairing; its PWR key is a hardware reset.
+- **The menu says "Signed out" beside Claude:** Claude Code's own sign-in on
+  this computer has ended (the Claude desktop app's is separate). Run
+  `claude auth login`; the numbers return within a couple of minutes.
 - **Usage stops updating:** check Accounts for a login problem or retry
   delay. Manual refresh respects the same delay; see [refresh timing](#refresh-timing).
   Settings links to the log file.

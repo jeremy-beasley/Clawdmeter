@@ -351,19 +351,8 @@ fn meter_in(
 /// window. Never a zero for a missing number; a Codex bar is neutral.
 fn others_card(t: &Theme, others: &[OtherAccount]) -> impl IntoElement {
     let rows = others.iter().map(|o| {
-        let windows: Vec<(&str, u32)> = match o.spend_pct {
-            Some(sp) => vec![("Spend", sp)],
-            None => [("Session", o.session_pct), ("Weekly", o.week_pct)]
-                .into_iter()
-                .filter_map(|(l, p)| Some((l, p?)))
-                .collect(),
-        };
-        let summary = if windows.is_empty() {
-            "No data yet".to_owned()
-        } else {
-            windows.iter().map(|(l, p)| format!("{l} {p}%")).collect::<Vec<_>>().join(" · ")
-        };
-        let bars = windows.iter().map(|&(_, p)| {
+        let summary = o.summary();
+        let bars = o.windows().into_iter().map(|(_, p)| {
             let color = if o.codex { codex_fill(t) } else { fill(t, p) };
             div().flex_1().child(super::widgets::bar(t, p.min(100) as f32 / 100., color))
         });
@@ -512,6 +501,7 @@ impl Render for OverviewView {
             Some(s) => {
                 let sub = match (&s.account, s.age(now)) {
                     _ if s.logged_out => "Open Claude Code in a terminal and sign in.".into(),
+                    (Some(a), _) if s.signed_out => format!("{} · signed out", tilde(a, &home)),
                     (Some(a), Some(age)) => format!("{} · updated {}", tilde(a, &home), ago(age)),
                     (Some(a), None) => tilde(a, &home),
                     (None, _) => "No usage data yet".into(),

@@ -66,7 +66,7 @@ pub struct OtherRow {
     pub name: String,
     /// The mark that leads the row (`OtherAccount::logo`).
     pub logo: String,
-    /// "Session 42% · Weekly 18%", or "No data yet".
+    /// "Session 42% · Weekly 18%", "Signed out" or "No data yet".
     pub summary: String,
     /// One bar per window shown (0..=1 fill and its colour; `None`: the
     /// neutral colour of a Codex account), at most two.
@@ -141,6 +141,7 @@ impl Header {
             Some(a) => (
                 tilde(a, home),
                 match refresh {
+                    _ if s.signed_out => Some("signed out".into()),
                     RefreshState::Paused(until) => Some(format!("paused until {}", clock(until))),
                     _ => s.age(now).map(|age| format!("updated {}", ago(age))),
                 },
@@ -228,23 +229,12 @@ where
 /// An account that isn't shown, as a compact row: "Session" and "Weekly"
 /// values and a bar for each; a spend-capped account has one bar, "Spend".
 fn other_row(o: &crate::ipc::OtherAccount) -> OtherRow {
-    let windows: Vec<(&str, u32)> = match (o.spend_pct, o.session_pct, o.week_pct) {
-        (Some(sp), _, _) => vec![("Spend", sp)],
-        (None, session, week) => [("Session", session), ("Weekly", week)]
-            .into_iter()
-            .filter_map(|(label, pct)| Some((label, pct?)))
-            .collect(),
-    };
     let tone = |pct: u32| (!o.codex).then(|| usage_tone(pct));
     OtherRow {
         name: o.name.clone(),
         logo: o.logo.clone(),
-        summary: if windows.is_empty() {
-            "No data yet".into()
-        } else {
-            windows.iter().map(|(l, p)| format!("{l} {p}%")).collect::<Vec<_>>().join(" · ")
-        },
-        bars: windows.iter().map(|&(_, p)| (f64::from(p.min(100)) / 100.0, tone(p))).collect(),
+        summary: o.summary(),
+        bars: o.windows().into_iter().map(|(_, p)| (f64::from(p.min(100)) / 100.0, tone(p))).collect(),
     }
 }
 
@@ -330,6 +320,18 @@ mod tests {
             NOW,
         );
         assert_eq!((h.others[0].summary.as_str(), h.others[0].bars.len()), ("No data yet", 0), "never a zero");
+    }
+
+    #[test]
+    fn a_signed_out_account_says_so() {
+        use crate::ipc::OtherAccount;
+        let header = |s: &StatusSnapshot| Header::new(s, Path::new("/home/u"), false, false, RefreshState::Ready, NOW);
+        let out = OtherAccount { name: "Claude".into(), signed_out: true, ..Default::default() };
+        let h = header(&StatusSnapshot { others: vec![out], ..snap() });
+        assert_eq!((h.others[0].summary.as_str(), h.others[0].bars.len()), ("Signed out", 0));
+        // The shown account: in place of the age of its old numbers.
+        let h = header(&StatusSnapshot { signed_out: true, ..snap() });
+        assert_eq!((h.detail.as_str(), h.age.as_deref()), ("~/.claude", Some("signed out")));
     }
 
     #[test]

@@ -351,6 +351,35 @@ fn main() {
             },
         ),
         (
+            "claude-signed-out",
+            false,
+            StatusSnapshot {
+                codex: true,
+                account: Some("/Users/you/.codex".into()),
+                session_pct: Some(21),
+                window_started: true,
+                session_resets_at: Some(now + 133 * 60),
+                week_pct: Some(34),
+                week_resets_at: Some(now + (4 * 24 + 21) * 3600),
+                others: vec![
+                    clawdmeter_app::ipc::OtherAccount {
+                        name: "Claude".into(),
+                        signed_out: true,
+                        logo: "claude".into(),
+                        ..Default::default()
+                    },
+                    clawdmeter_app::ipc::OtherAccount {
+                        name: "Antigravity".into(),
+                        session_pct: Some(4),
+                        week_pct: Some(31),
+                        logo: "antigravity".into(),
+                        ..Default::default()
+                    },
+                ],
+                ..base.clone()
+            },
+        ),
+        (
             "no-data",
             false,
             StatusSnapshot {

@@ -385,6 +385,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // Signed out, Claude Code answers `/usage` without usage lines (as when
+    // rate-limited); `claude auth status` tells the two apart. A CLI without
+    // that command leaves it a plain miss.
+    #[cfg(unix)]
+    #[test]
+    fn a_signed_out_cli_is_a_login_problem() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("cm-signed-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cfg = dir.join("cfg");
+        std::fs::create_dir_all(&cfg).unwrap();
+        let fake = dir.join("claude");
+        let asked = |auth: &str| {
+            let script = format!(
+                "#!/bin/sh\ncase \"$*\" in *\"/usage\"*) echo '{{\"is_error\":false,\"result\":\"Usage: 0 input, 0 output\"}}' ;; 'auth status') {auth} ;; esac\n"
+            );
+            std::fs::write(&fake, script).unwrap();
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+            poll_idle(Some(&fake), &cfg, &dir, Utc::now()).unwrap_err()
+        };
+        assert!(matches!(asked("echo '{\"loggedIn\": false}'; exit 1"), UsageError::NotLoggedIn(_)));
+        assert!(matches!(asked("echo '{\"loggedIn\": true}'"), UsageError::NoUsageLines(_)));
+        assert!(matches!(asked("echo 'unknown command' >&2; exit 1"), UsageError::NoUsageLines(_)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     // A probe answer without five_hour asks the usage endpoint alone:
     // `claude -p /usage` can't tell either, and would run on every prompt.
     // With no token to ask it with, an expired one, or while it's backing

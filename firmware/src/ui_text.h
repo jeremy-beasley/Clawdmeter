@@ -12,10 +12,9 @@ static const char* const PAIR_TEXT_CLEARED[3] = { "Ready to pair", "choose Clawd
 static const char* const PAIR_TEXT_HOLDING    = "keep holding...";
 
 // Card pills: session, weekly, then the spend-capped account's spending and
-// period, then a Codex account's main meter. The short set is for panels
-// too narrow for the long one.
-static const char* const PILL_TEXT[5]       = { "Session", "Weekly", "Spending", "Period", "Codex" };
-static const char* const PILL_TEXT_SHORT[5] = { "5h", "7d", "Spend", "Period", "Codex" };
+// period. The short set is for panels too narrow for the long one.
+static const char* const PILL_TEXT[4]       = { "Session", "Weekly", "Spending", "Period" };
+static const char* const PILL_TEXT_SHORT[4] = { "5h", "7d", "Spend", "Period" };
 
 // Widest text a card's reset line shows: the weekly window's last day, the
 // spend-capped account's caption, and its period line (its widest pace word and date).

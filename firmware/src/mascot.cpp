@@ -52,6 +52,8 @@ static bool     act_auto = false;      // current act was his own idea
 static bool     autonomy = false;
 static bool     minimal = false;
 static bool     attn = false;
+static bool     cover = false;         // another tool's icon is in his seat (mascot_cover)
+static bool     covered = false;       // ... and he's unseen right now (no alert)
 static bool     stay_away = false;     // asked to leave mid-lurk: don't walk back in
 static bool     hurry = false;         // cut the lurk short: walk back at HURRY_PCT
 static bool     attn_to_seat = true;   // attention over: the small one walks home (else stays out)
@@ -224,6 +226,15 @@ static void lurk_start(void) {
     draw_lurk();
 }
 
+// Unseen, not hidden: who walks where stays the same, so the director's
+// beats never notice.
+static void apply_cover(void) {
+    const bool now = cover && !mascot_in_attention();
+    if (!img || now == covered) return;
+    covered = now;
+    lv_obj_set_style_image_opa(img, covered ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+}
+
 // ─── API ─────────────────────────────────────────────────────────────────────
 lv_obj_t* mascot_create(lv_obj_t* parent, int sx, int feet, int c) {
     cell = c; slot_x = sx; feet_y = feet;
@@ -292,6 +303,8 @@ bool mascot_out(void) {
     return img && !minimal &&
            (mode == M_LURK || mode == M_AWAY || (mode == M_WALK && after != AFTER_BIG));
 }
+void mascot_cover(bool on) { cover = on; apply_cover(); }
+bool mascot_covered(void)  { return img ? covered : cover; }
 bool mascot_in_attention(void) {
     return attn || mode == M_BIG_IN || mode == M_BIG_ACT || mode == M_BIG_OUT ||
            mode == M_HELD || mode == M_SEAT_ATTN || (mode == M_WALK && after == AFTER_BIG);
@@ -460,7 +473,7 @@ void mascot_attention(bool on, bool to_seat) {
 
 // ─── Tick ────────────────────────────────────────────────────────────────────
 static void seated_tick(uint32_t now) {
-    if (!autonomy || minimal || now - seated_since < idle_gap) return;
+    if (!autonomy || minimal || cover || now - seated_since < idle_gap) return;
     int g = usage_rate_group();
     if (g < 0 || g > 3) g = 0;
     const int pick = clawd_pick_no_repeat(ACTS_BY_RATE[g], 4, last_act, &rng);
@@ -484,6 +497,7 @@ static void seated_tick(uint32_t now) {
 
 void mascot_tick(void) {
     if (!img || !anim) return;
+    apply_cover();
     const uint32_t now = millis();
     if (mode == M_SEATED) {
         if (attn && !big_img && !minimal) { seat_attention(); return; }   // back in his seat for the alert

@@ -23,10 +23,10 @@ struct UsageData {
                              //   copied from w / wr by payload_parse
     bool codex;              // `pv` "codex": an OpenAI Codex account (a trial). The
                              //   numbers are drawn on the Codex screen (white bars,
-                             //   "Codex" pill) and never reach Clawd's rate math
+                             //   OpenAI's mark in Clawd's seat) and never reach Clawd's rate math
     bool other;              // any other `pv`: another tool's quota (Antigravity, Grok),
-                             //   drawn like Codex under its own name, never fed to Clawd
-    char provider_name[16];  // `nm` that tool's name, for the pill; "" = absent
+                             //   drawn like Codex under its own mark, never fed to Clawd
+    char provider_name[16];  // `nm` that tool's name, which picks the mark; "" = absent
     int16_t resets_held;     // `rc` Codex reset credits held (0-999); -1 = absent:
                              //   no Resets card
     int8_t  resets_expiry_n; // `rx` how many expiry dates came (0-10); -1 = absent

@@ -11,6 +11,7 @@
 #include "logo.h"
 #include "clawd_still.h"
 #include "icons.h"
+#include "provider_icons.h"
 #include "hal/board_caps.h"
 #include "layout.h"
 #include "ui_text.h"
@@ -112,6 +113,13 @@ static lv_image_dsc_t ticket_dsc;
 // ---- Battery indicator (shared, on top) ----
 static lv_obj_t* battery_img;
 static lv_obj_t* logo_img;
+// Another tool's mark in Clawd's seat while its usage is on the meters, and
+// the "+" that tells Antigravity+ from Antigravity.
+static lv_obj_t* provider_img;
+static lv_obj_t* provider_plus;
+static lv_image_dsc_t provider_dsc;
+static void init_provider_mark(lv_obj_t* scr);
+static const uint8_t* provider_mark = nullptr;   // null: Claude, or a tool with no mark here
 static lv_image_dsc_t battery_dscs[6];  // empty, low, medium, full, charging, plug-zap (no battery)
 
 // ---- Live-data freshness → which usage sub-view to show ----
@@ -565,7 +573,7 @@ static void build_resets_card(void) {
     lv_obj_add_flag(resets_group, LV_OBJ_FLAG_HIDDEN);
 
     // Header: the title on the pill text's baseline, the pill at the top
-    // right 1 px down, as the first card's "Codex" pill sits.
+    // right 1 px down, as the first card's pill sits.
     resets_title = lv_label_create(resets_group);
     lv_label_set_text(resets_title, L.resets_title);
     lv_obj_set_style_text_font(resets_title, L.pill_font, 0);
@@ -742,6 +750,8 @@ void ui_init(void) {
             lv_obj_set_pos(logo_img, L.logo_x, top);
         }
     }
+
+    init_provider_mark(scr);
 
     // Clawd performs in front of the meters, fully drawn, like the
     // attention walk-on (a tap sends him off). Created last so he's on top
@@ -920,8 +930,59 @@ static void apply_bar_colors(const UsageData* data) {
     place_pace_tick(tick_weekly, pace_elapsed_pct(data->weekly_reset_mins, PACE_WEEK_MINS));
 }
 
-// Another tool's name in the first card's pill, cut to the room beside the
-// percentage. A last "+" stays: it tells "Antigravity+" from "Antigravity".
+// The mark for a payload's tool, or null.
+static const uint8_t* mark_for(const UsageData* d) {
+    if (d->codex) return L.small_icons ? icon_openai_small : icon_openai;
+    if (!d->other) return nullptr;
+    if (!strncmp(d->provider_name, "Antigravity", 11)) return L.small_icons ? icon_antigravity_small : icon_antigravity;
+    if (!strcmp(d->provider_name, "Grok")) return L.small_icons ? icon_xai_small : icon_xai;
+    return nullptr;
+}
+
+static void init_provider_mark(lv_obj_t* scr) {
+    const int size = L.small_icons ? PROVIDER_ICON_SMALL_SIZE : PROVIDER_ICON_SIZE;
+    const int slot = L.small_icons ? LOGO_SMALL_HEIGHT : LOGO_HEIGHT;
+    provider_dsc.header.w = provider_dsc.header.h = provider_dsc.header.stride = size;
+    provider_dsc.header.cf = LV_COLOR_FORMAT_A8;
+    provider_dsc.data_size = size * size;
+    provider_img = lv_image_create(scr);
+    lv_obj_set_pos(provider_img, L.logo_x, L.logo_y + (slot - size) / 2);
+    themed_icon(provider_img, TH_TEXT);
+    lv_obj_add_flag(provider_img, LV_OBJ_FLAG_HIDDEN);
+    provider_plus = lv_label_create(scr);
+    lv_label_set_text(provider_plus, "+");
+    lv_obj_set_style_text_font(provider_plus, L.pill_font, 0);
+    themed_text(provider_plus, TH_TEXT);
+    lv_obj_set_pos(provider_plus, L.logo_x + size - (L.small_icons ? 3 : 6), L.logo_y + (slot - size) / 2 - (L.small_icons ? 5 : 8));
+    lv_obj_add_flag(provider_plus, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void set_provider_mark(const UsageData* d) {
+    provider_mark = mark_for(d);
+    if (!provider_mark) return;
+    provider_dsc.data = provider_mark;
+    lv_image_set_src(provider_img, &provider_dsc);
+    lv_obj_invalidate(provider_img);
+}
+
+// The mark or Clawd, never both: he has the seat for an alert and the
+// pairing hint.
+static void place_provider_mark(void) {
+    mascot_cover(provider_mark && view_state != 0);
+    const bool on = mascot_covered();
+    const bool plus = on && last_data.other && strchr(last_data.provider_name, '+');
+    const auto show = [](lv_obj_t* o, bool s) {
+        if (!o || s != lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return;
+        if (s) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+        else   lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    };
+    show(provider_img, on);
+    show(provider_plus, plus);
+    show(logo_img, !on);
+}
+
+// A tool with no mark: its name in the first card's pill, cut to the room beside the
+// percentage. A last "+" stays.
 static void set_provider_pill(const UsageData* data) {
     char name[sizeof(data->provider_name)];
     snprintf(name, sizeof(name), "%s", data->provider_name[0] ? data->provider_name : "Other");
@@ -1005,6 +1066,7 @@ void ui_update(const UsageData* data) {
     if (data->enterprise) {
         // Spending box: big number-only label + small "%" symbol + desc + pace
         lv_obj_set_style_text_font(lbl_session_pct, L.ent_pct_font, 0);
+        provider_mark = nullptr;
         lv_label_set_text(lbl_session_label, L.pills[2]);
         lv_obj_add_flag(lbl_session_reset, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(lbl_session_pct_sym, LV_OBJ_FLAG_HIDDEN);
@@ -1013,11 +1075,12 @@ void ui_update(const UsageData* data) {
         if (panel_weekly) lv_obj_clear_flag(panel_weekly, LV_OBJ_FLAG_HIDDEN);
     } else {
         // No 5-hour limit (verified Ultra): the week moves up into the first
-        // card and the second card goes away. A Codex account's main meter is
-        // "Codex", and another tool's its name, whichever window it is.
+        // card and the second card goes away. Whose usage it is shows in
+        // Clawd's seat (set_provider_mark).
         lv_obj_set_style_text_font(lbl_session_pct, L.pct_font, 0);
-        if (data->other) set_provider_pill(data);
-        else lv_label_set_text(lbl_session_label, L.pills[data->codex ? 4 : data->weekly_only ? 1 : 0]);
+        set_provider_mark(data);
+        if (data->other && !provider_mark) set_provider_pill(data);
+        else lv_label_set_text(lbl_session_label, L.pills[data->weekly_only ? 1 : 0]);
         lv_obj_clear_flag(lbl_session_reset, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(lbl_session_pct_sym, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(lbl_spending_desc,   LV_OBJ_FLAG_HIDDEN);
@@ -1098,6 +1161,7 @@ bool ui_meters_live(void) { return view_state == 2; }
 
 void ui_tick_anim(void) {
     update_view_state();
+    place_provider_mark();
     if (pair_hint == PAIR_HINT_CLEARED && lv_tick_get() - pair_hint_since >= PAIR_CLEARED_SHOW_MS)
         ui_set_pair_hint(PAIR_HINT_NORMAL);
     const bool still = minimal_mode();   // minimal: nothing moves but the numbers

@@ -35,6 +35,11 @@ next or previous account and leaves Clawd alone, so a tap there counts on
 release. Everywhere else, and for an alert or the pairing hint, the reaction
 starts on the press.
 
+While the meters show another tool's usage (Codex, Antigravity, Grok), its mark
+stands in Clawd's seat and the corner sprite is drawn transparent
+(`mascot_cover`). His beats run as usual, minus idle acts and lurk trips, and
+an alert brings him back until it's over.
+
 ## Rooms
 
 - **Meters**: home, the default, and where every path ends. The corner Clawd

@@ -55,5 +55,11 @@ void mascot_reset(void);             // seated now, nothing pending
 void mascot_attention(bool on, bool to_seat = true);
 bool mascot_in_attention(void);      // anything of the attention beat still on screen
 
+// Another tool's icon has his seat (its usage is on the meters): the corner
+// Clawd carries on unseen, with no acts or trips of his own. For an alert he comes back; the icon shows only
+// while mascot_covered() is true.
+void mascot_cover(bool on);
+bool mascot_covered(void);
+
 void mascot_set_minimal(bool on);    // still frame only, no autonomy
 void mascot_repaint(void);           // redraw the frame on screen (a new TH_CLAWD)

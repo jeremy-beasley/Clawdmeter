@@ -232,7 +232,8 @@ in front of the panels. Tap a show or the screensaver to send him back to
 his seat.
 Swipe left or right across the meters to show the next or previous account
 that has numbers: your Claude and Codex accounts, then Antigravity,
-Antigravity+ and Grok. The choice stays until you swipe again or pick an
+Antigravity+ and Grok. While another tool's usage shows, its icon takes
+Clawd's place in the corner; he still comes out for alerts. The choice stays until you swipe again or pick an
 account in the app. The computer has to be connected.
 
 Tap the meters to bring Clawd's face up to the glass; tap again to send him

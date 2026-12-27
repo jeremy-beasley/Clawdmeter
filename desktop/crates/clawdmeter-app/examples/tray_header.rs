@@ -309,6 +309,77 @@ fn main() {
             },
         ),
         (
+            "other-accounts",
+            false,
+            StatusSnapshot {
+                session_pct: Some(34),
+                window_started: true,
+                session_resets_at: Some(now + 2 * 3600 + 30 * 60),
+                week_pct: Some(62),
+                week_resets_at: Some(now + (5 * 24 + 11) * 3600),
+                others: vec![
+                    clawdmeter_app::ipc::OtherAccount {
+                        name: "ChatGPT".into(),
+                        codex: true,
+                        week_pct: Some(23),
+                        logo: "openai".into(),
+                        ..Default::default()
+                    },
+                    clawdmeter_app::ipc::OtherAccount {
+                        name: "Antigravity".into(),
+                        session_pct: Some(4),
+                        week_pct: Some(31),
+                        logo: "antigravity".into(),
+                        ..Default::default()
+                    },
+                    clawdmeter_app::ipc::OtherAccount {
+                        name: "Grok".into(),
+                        session_pct: Some(12),
+                        week_pct: Some(9),
+                        logo: "xai".into(),
+                        ..Default::default()
+                    },
+                    clawdmeter_app::ipc::OtherAccount {
+                        name: "Claude · .claude-work".into(),
+                        session_pct: Some(8),
+                        week_pct: Some(86),
+                        logo: "claude".into(),
+                        ..Default::default()
+                    },
+                ],
+                ..base.clone()
+            },
+        ),
+        (
+            "claude-signed-out",
+            false,
+            StatusSnapshot {
+                codex: true,
+                account: Some("/Users/you/.codex".into()),
+                session_pct: Some(21),
+                window_started: true,
+                session_resets_at: Some(now + 133 * 60),
+                week_pct: Some(34),
+                week_resets_at: Some(now + (4 * 24 + 21) * 3600),
+                others: vec![
+                    clawdmeter_app::ipc::OtherAccount {
+                        name: "Claude".into(),
+                        signed_out: true,
+                        logo: "claude".into(),
+                        ..Default::default()
+                    },
+                    clawdmeter_app::ipc::OtherAccount {
+                        name: "Antigravity".into(),
+                        session_pct: Some(4),
+                        week_pct: Some(31),
+                        logo: "antigravity".into(),
+                        ..Default::default()
+                    },
+                ],
+                ..base.clone()
+            },
+        ),
+        (
             "no-data",
             false,
             StatusSnapshot {

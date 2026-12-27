@@ -331,6 +331,7 @@ seconds and preserves comments and unknown keys when saving.
 | `clock` | `off` | `auto`, `12`, or `24` replaces the device's Usage title with a clock. |
 | `liveliness` | `3` | How lively Clawd is, `1` (No-nonsense) to `5` (All-nonsense). Set with **Animation silliness** on the Device page. |
 | `attention_anim` | `2m` | How long Clawd points and waves for an alert: `off`, `10s`, `30s` or `2m`. The alert itself is unchanged. Set with **Attention animation** on the Device page. |
+| `face_invert` | `off` | `on` draws the screensaver face as a black screen with Clawd-coloured eyes; the face a tap brings up is unchanged. Set with **Invert screensaver face** on the Device page. |
 | `pace_marker` | `off` | `on` marks the elapsed share of each usage window on the device's bars and colours them by pace. Set with **Pace marker** on the Device page. |
 | `menu_bar_usage` | `off` | macOS: `on` shows the higher of the session and weekly percentages beside the menu bar icon (spend, on a spend-capped account), so the limit closest to stopping you. Set with **Show usage in the menu bar** on the Settings page. |
 | `theme` | `system` | The device's colours, Clawd's included: `system` (Dark or Light, following this computer's light or dark mode, and switching when it does; `clawd`, the old default, means the same), `dark` (the board's own palette), `light`, `catppuccin_mocha`, `dracula`, `gruvbox`, `monokai`, `nord`, `one_dark`, `solarized` (Solarized Dark or Light, following the mode like `system`), `solarized_dark`, `solarized_light`, `tokyo_night`, or `custom` for the `color_*` keys below. Set with **Colors** on the Device page. |
@@ -435,6 +436,9 @@ device address to try first.
 - **Cannot reconnect:** check pairing in your OS's Bluetooth settings.
   On the LCD-4, hold the pairing hint on the touchscreen for five seconds
   to clear pairing; its PWR key is a hardware reset.
+- **The menu says "Signed out" beside Claude:** Claude Code's own sign-in on
+  this computer has ended (the Claude desktop app's is separate). Run
+  `claude auth login`; the numbers return within a couple of minutes.
 - **Usage stops updating:** check Accounts for a login problem or retry
   delay. Manual refresh respects the same delay; see [refresh timing](#refresh-timing).
   Settings links to the log file.

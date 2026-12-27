@@ -24,6 +24,8 @@ pub struct AppView {
     page: Page,
     /// Dark appearance as last drawn.
     dark: Option<bool>,
+    /// When the custom device palette was last read for the app's accent.
+    colors_at: Option<std::time::Instant>,
     /// Header bar buttons as last drawn.
     layout: Arc<ButtonLayout>,
     /// The setup wizard fills the window.
@@ -104,6 +106,16 @@ impl AppView {
                 // arrives from the settings portal). Polled rather than
                 // observed: GPUI 0.2.2's X11 client redraws inside the portal
                 // callback when someone observes it, and panics.
+                // The custom device palette recolours the accent and the
+                // usage colours: read the config every 2 s, not every tick.
+                if v.colors_at.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(2)) {
+                    v.colors_at = Some(std::time::Instant::now());
+                    if let Ok(s) = clawdmeter_core::Settings::load(&p) {
+                        if super::theme::follow_settings(&s) {
+                            cx.notify();
+                        }
+                    }
+                }
                 let dark = Theme::for_appearance(window.appearance()).dark;
                 if v.dark != Some(dark) {
                     v.dark = Some(dark);
@@ -117,6 +129,7 @@ impl AppView {
         .detach();
         let mut v = AppView {
             dark: None,
+            colors_at: None,
             layout: decorations::button_layout(),
             page: Page::Overview,
             setup: false,

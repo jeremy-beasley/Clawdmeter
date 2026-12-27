@@ -60,6 +60,121 @@ pub struct AccountError {
     pub retrying: bool,
 }
 
+/// An account the panel and Overview list under the shown one: its latest
+/// numbers, in the same shape as the shown account's.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OtherAccount {
+    /// "Claude" or "ChatGPT"; with several of one kind, the folder's name
+    /// follows ("Claude · .claude-work").
+    pub name: String,
+    /// A Codex account: its bars are neutral.
+    #[serde(default)]
+    pub codex: bool,
+    /// Session % (`None` with no 5-hour limit).
+    #[serde(default)]
+    pub session_pct: Option<u32>,
+    /// Weekly %.
+    #[serde(default)]
+    pub week_pct: Option<u32>,
+    /// Spend % of a spend-capped account (it has no session or week).
+    #[serde(default)]
+    pub spend_pct: Option<u32>,
+    /// Unix seconds the session window resets.
+    #[serde(default)]
+    pub session_resets_at: Option<i64>,
+    /// Unix seconds the weekly window resets.
+    #[serde(default)]
+    pub week_resets_at: Option<i64>,
+    /// Unix seconds the numbers were read.
+    #[serde(default)]
+    pub read_at: Option<i64>,
+    /// Whose mark leads the row: "claude", "openai", "antigravity" or "xai"
+    /// (`ui::logo_path`); empty: none.
+    #[serde(default)]
+    pub logo: String,
+    /// A Claude account that is signed out: the row says so in place of
+    /// numbers.
+    #[serde(default)]
+    pub signed_out: bool,
+}
+
+impl OtherAccount {
+    /// The windows its row shows, "Spend" alone on a spend-capped account.
+    pub fn windows(&self) -> Vec<(&'static str, u32)> {
+        match self.spend_pct {
+            Some(sp) => vec![("Spend", sp)],
+            None => [("Session", self.session_pct), ("Weekly", self.week_pct)]
+                .into_iter()
+                .filter_map(|(label, pct)| Some((label, pct?)))
+                .collect(),
+        }
+    }
+
+    /// "Session 42% · Weekly 18%", "Signed out" or "No data yet": never a
+    /// zero for a missing number.
+    pub fn summary(&self) -> String {
+        let windows = self.windows();
+        if self.signed_out {
+            "Signed out".into()
+        } else if windows.is_empty() {
+            "No data yet".into()
+        } else {
+            windows.iter().map(|(l, p)| format!("{l} {p}%")).collect::<Vec<_>>().join(" · ")
+        }
+    }
+}
+
+/// The list rows for the accounts that aren't shown: a provider name, which
+/// takes the folder's name too when two accounts share it.
+fn other_accounts(others: &[clawdmeter_core::OtherReading], now: i64) -> Vec<OtherAccount> {
+    use clawdmeter_core::usage::{MeterKind, Provider};
+    let kind = |p: Provider| if p == Provider::Codex { "ChatGPT" } else { "Claude" };
+    others
+        .iter()
+        .map(|o| {
+            let r = o.reading.as_ref();
+            let (session, week) = (r.and_then(|r| r.session.as_ref()), r.and_then(|r| r.week.as_ref()));
+            let same = others.iter().filter(|x| x.provider == o.provider).count() > 1;
+            let name = match o.dir.file_name().and_then(|n| n.to_str()) {
+                Some(dir) if same => format!("{} · {dir}", kind(o.provider)),
+                _ => kind(o.provider).to_owned(),
+            };
+            let spend = r.is_some_and(|r| r.meter_kind() == MeterKind::Spend);
+            OtherAccount {
+                name,
+                codex: o.provider == Provider::Codex,
+                session_pct: r.filter(|r| !spend && !r.no_session_limit()).map(|r| r.session_pct()),
+                week_pct: week.map(|w| w.pct),
+                spend_pct: r.filter(|_| spend).map(|r| r.session_pct()),
+                session_resets_at: session.and_then(|w| w.resets_at).map(|t| t.timestamp()),
+                week_resets_at: week.and_then(|w| w.resets_at).map(|t| t.timestamp()),
+                read_at: o.age_secs.map(|a| now - a),
+                logo: if o.provider == Provider::Codex { "openai" } else { "claude" }.to_owned(),
+                signed_out: o.signed_out,
+            }
+        })
+        .collect()
+}
+
+/// A row for a tool's quota read from its CLI (Antigravity).
+fn extra_account(x: &clawdmeter_core::extras::ExtraUsage, now: i64) -> OtherAccount {
+    // A window whose reset has passed holds numbers from the one before it:
+    // no data until the next read, never a stale %.
+    let current = |pct: Option<u32>, resets: Option<i64>| pct.filter(|_| resets.is_none_or(|t| t > now));
+    OtherAccount {
+        name: x.name.clone(),
+        codex: false,
+        session_pct: current(x.session_pct, x.session_resets_at),
+        week_pct: current(x.week_pct, x.week_resets_at),
+        spend_pct: None,
+        session_resets_at: x.session_resets_at,
+        week_resets_at: x.week_resets_at,
+        read_at: Some(x.read_at),
+        logo: x.logo.to_owned(),
+        signed_out: false,
+    }
+}
+
 /// The window-facing view of [`Status`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct StatusSnapshot {
@@ -90,6 +205,9 @@ pub struct StatusSnapshot {
     pub stale: bool,
     /// Every account is logged out.
     pub logged_out: bool,
+    /// The shown Claude account is signed out (its numbers are old).
+    #[serde(default)]
+    pub signed_out: bool,
     /// Per-account errors.
     pub errors: Vec<AccountError>,
     /// Attention alert up.
@@ -150,6 +268,9 @@ pub struct StatusSnapshot {
     /// `ResetCredits::MAX_EXPIRIES`); empty when unknown.
     #[serde(default)]
     pub resets_expiries: Vec<i64>,
+    /// The other accounts' latest numbers, listed under the shown one.
+    #[serde(default)]
+    pub others: Vec<OtherAccount>,
 }
 
 impl StatusSnapshot {
@@ -182,6 +303,7 @@ impl StatusSnapshot {
             read_at: e.age_secs.map(|a| now - a),
             stale: e.stale,
             logged_out: e.logged_out,
+            signed_out: e.signed_out,
             errors: e
                 .errors
                 .iter()
@@ -219,6 +341,10 @@ impl StatusSnapshot {
             codex: reading.is_some_and(|r| r.provider == clawdmeter_core::usage::Provider::Codex),
             resets_held: resets.as_ref().map(|c| c.held),
             resets_expiries: resets.map(|c| c.expiries.iter().map(|t| t.timestamp()).collect()).unwrap_or_default(),
+            others: other_accounts(&e.others, now)
+                .into_iter()
+                .chain(s.extras.iter().map(|x| extra_account(x, now)))
+                .collect(),
         }
     }
 
@@ -516,11 +642,58 @@ mod tests {
             },
             last_write_at: last_write,
             claude: None,
+            extras: Vec::new(),
         }
     }
 
     fn connected() -> LinkState {
         LinkState::Connected { key: "AA:BB".into(), name: Some("Clawdmeter".into()) }
+    }
+
+    #[test]
+    fn antigravity_quota_is_listed_with_the_other_accounts() {
+        let mut s = status(connected(), true, None);
+        s.extras = vec![clawdmeter_core::extras::ExtraUsage {
+            logo: "antigravity",
+            name: "Antigravity".into(),
+            session_pct: Some(3),
+            week_pct: Some(38),
+            session_resets_at: None,
+            week_resets_at: Some(1_796_500_000),
+            read_at: 1_796_000_000,
+        }];
+        let snap = StatusSnapshot::from_status(&s, 1_796_000_010);
+        let [o] = snap.others.as_slice() else { panic!("one row") };
+        assert_eq!((o.name.as_str(), o.session_pct, o.week_pct, o.codex), ("Antigravity", Some(3), Some(38), false));
+        assert_eq!(snap.account, None, "never the shown account, so never the device's");
+        assert_eq!(o.logo, "antigravity");
+        // Every logo a row can name has a bundled file, in both themes.
+        for key in ["claude", "openai", "antigravity", "xai"] {
+            assert!(crate::ui::logo_path(key, true).is_some() && crate::ui::logo_path(key, false).is_some(), "{key}");
+        }
+        assert_eq!(crate::ui::logo_path("openai", true).as_deref(), Some("logos/openai-white.png"));
+        assert_eq!(crate::ui::logo_path("nope", false), None);
+    }
+
+    #[test]
+    fn grok_is_listed_and_a_window_that_has_reset_is_no_data() {
+        let grok = clawdmeter_core::extras::ExtraUsage {
+            name: "Grok".into(),
+            logo: "xai",
+            session_pct: None,
+            week_pct: Some(1),
+            session_resets_at: None,
+            week_resets_at: Some(1_796_500_000),
+            read_at: 1_796_000_000,
+        };
+        let mut s = status(connected(), true, None);
+        s.extras = vec![grok];
+        let open = StatusSnapshot::from_status(&s, 1_796_000_010);
+        let [row] = open.others.as_slice() else { panic!("one row") };
+        assert_eq!((row.name.as_str(), row.logo.as_str(), row.week_pct), ("Grok", "xai", Some(1)));
+        // Past its reset the 1 % is last week's: no number, never a stale one.
+        let over = StatusSnapshot::from_status(&s, 1_796_500_001);
+        assert_eq!(over.others[0].week_pct, None);
     }
 
     #[test]

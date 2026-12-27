@@ -919,8 +919,30 @@ pub(crate) fn run_cli(mut cmd: Command, timeout: Duration) -> Result<String, Usa
     Ok(out)
 }
 
-/// Run and parse `/usage` for one account. A reply with no usage lines is
-/// checked against Claude Code's debug log ([`rate_limit_from_debug_log`]).
+/// Whether `claude auth status` (JSON on stdout, exit 1 when signed out) says
+/// the account is signed out. Anything but an explicit `"loggedIn": false` is
+/// no: an older CLI without the command says nothing about the sign-in.
+pub fn auth_status_signed_out(stdout: &str) -> bool {
+    stdout
+        .find('{')
+        .and_then(|i| serde_json::from_str::<serde_json::Value>(stdout[i..].trim()).ok())
+        .and_then(|v| v.get("loggedIn")?.as_bool())
+        == Some(false)
+}
+
+/// Ask Claude Code whether this account is signed out. It sends no message,
+/// so it never starts a window.
+fn signed_out(claude: &Path, config_dir: &Path, home: &Path) -> bool {
+    let mut cmd = Command::new(claude);
+    cmd.args(["auth", "status"]);
+    for_account(&mut cmd, config_dir, home);
+    run_cli(cmd, CLI_TIMEOUT).is_ok_and(|out| auth_status_signed_out(&out))
+}
+
+/// Run and parse `/usage` for one account. A signed-out Claude Code answers
+/// `/usage` with a session summary and no usage lines, as a rate-limited one
+/// does, so such a reply is checked against `claude auth status`, then
+/// against its debug log ([`rate_limit_from_debug_log`]).
 pub fn poll_account(
     claude: &Path,
     config_dir: &Path,
@@ -929,6 +951,9 @@ pub fn poll_account(
 ) -> Result<UsageReading, UsageError> {
     let out = run_usage_cli(claude, config_dir, home, CLI_TIMEOUT)?;
     match parse_cli_output(&out, now) {
+        Err(UsageError::NoUsageLines(_)) if signed_out(claude, config_dir, home) => {
+            Err(UsageError::NotLoggedIn("claude auth status says signed out".into()))
+        }
         Err(UsageError::NoUsageLines(text)) => Err(match rate_limit_from_debug_log(config_dir, Utc::now()) {
             Some(retry_after_secs) => UsageError::RateLimited { retry_after_secs },
             None => UsageError::NoUsageLines(text),

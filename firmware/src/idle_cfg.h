@@ -13,8 +13,9 @@
 // When false, the device never enters sleep while USB power is present (also
 // wakes from sleep when USB is plugged back in). Useful when sitting on a
 // desk plugged in — also covers battery-less hardware that's always on USB.
-// Set true to sleep regardless of power source.
-#define IDLE_SLEEP_WHEN_CHARGING    false
+// Set true to sleep regardless of power source. This fork sets it true: the
+// board lives on a desk's USB power, and should go dark when nobody's there.
+#define IDLE_SLEEP_WHEN_CHARGING    true
 
 // When true, a touch on the dark panel wakes the device (first touch is
 // consumed for wake only, second touch acts normally). When false, touch is

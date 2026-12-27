@@ -141,7 +141,7 @@ is faked behind `FlashHardware`.
   this computer via rodio, ALSA on Linux), `clock`, `liveliness` (1–5,
   default 3: the Device page's Animation silliness slider, sent as `lv`),
   `attention_anim` (`off`/`10s`/`30s`/`2m`, default `2m`, sent as `aa`
-  seconds), `pace_marker` (default off, sent as `pm`), `menu_bar_usage`
+  seconds), `pace_marker` (default off, sent as `pm`), `face_invert` (default off, sent as `fi`), `menu_bar_usage`
   (default off; macOS only: the higher of the session and weekly
   percentages as the status item's title, `tray::menu_bar_title`), `button_primary`
   (default `space`), `button_secondary` (default `shift-tab`) and
@@ -212,6 +212,12 @@ Per account (`probe.rs`, `oauth.rs`):
   or none readable, it falls back to `claude -p /usage` (Claude Code
   refreshes its own token, and that doesn't start a window), under the same
   backoff.
+- **Signed out** (`UsageError::NotLoggedIn`): Claude Code answers `/usage`
+  with no usage lines when signed out, as when rate-limited, so
+  `usage::poll_account` then asks `claude auth status`. Only an explicit
+  `"loggedIn": false` counts. The account stays in `EngineStatus::others`
+  without numbers ("Signed out" in the panel and Overview) while another one
+  is shown.
 - **The probe must never start a window** (owner's rule). `choose_source`
   allows it only when the last known five-hour reset is more than 5 min away,
   or a prompt/tool event from that account came after it, within 5 h
@@ -361,7 +367,7 @@ runs or shows (bar the Accounts page's trial note).
   also queues `settings-changed` on `<state>/app-commands`; the tray (it
   takes the queue every 200 ms) forwards it as `Command::ReloadSettings`, so
   a device setting goes out within about a second. `Engine::next_write` sends
-  a changed `lv`/`aa`/`pm`/`k1`–`k3`/`th`/`fc` or clock format (`tf`, off
+  a changed `lv`/`aa`/`pm`/`fi`/`k1`–`k3`/`th`/`fc` or clock format (`tf`, off
   included) at once, unless the numbers are stale (then it waits for the
   next good poll).
   The 5 s re-read stays for hand edits and `--daemon` without a tray.

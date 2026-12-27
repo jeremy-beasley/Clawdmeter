@@ -22,6 +22,7 @@
 
 #![warn(missing_docs)]
 
+pub mod antigravity;
 pub mod attention;
 pub mod autostart;
 pub mod backoff;
@@ -31,6 +32,8 @@ pub mod codex;
 pub mod config;
 pub mod engine;
 pub mod events;
+pub mod extras;
+pub mod grok;
 pub mod launch;
 pub mod oauth;
 pub mod paths;
@@ -43,7 +46,7 @@ pub mod themes;
 pub mod usage;
 
 pub use config::{ConfigFile, Settings};
-pub use engine::{AccountError, Engine, EngineStatus, HostClock, PollPlan, Write, WriteKind};
+pub use engine::{AccountError, Engine, EngineStatus, HostClock, OtherReading, PollPlan, Write, WriteKind};
 pub use paths::Paths;
 pub use payload::Payload;
 pub use usage::{UsageError, UsageReading, Window};

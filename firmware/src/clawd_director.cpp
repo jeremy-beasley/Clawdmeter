@@ -693,6 +693,10 @@ bool director_debug(const char* name) {
         joy_at = now_ms();
         return true;
     }
+    if (strncmp(name, "face", 4) == 0) {  // pin the screensaver face's look (`clawd face <0-3>`, -1 rotates)
+        face_force_style(name[4] == ' ' ? atoi(name + 5) : -1);
+        return true;
+    }
     if (strncmp(name, "peek", 4) == 0) {  // the peek now, as a tap at x would; `clawd peek <x>`
         if (beat != B_HOME && beat != B_CORNER) return false;
         const int x = name[4] == ' ' ? atoi(name + 5) : lv_display_get_horizontal_resolution(NULL) * 3 / 4;

@@ -96,6 +96,9 @@ pub struct EngineStatus {
     pub stale: bool,
     /// Every account failed with a login problem.
     pub logged_out: bool,
+    /// The shown account is a Claude account that is signed out: its numbers
+    /// are the last ones read before that.
+    pub signed_out: bool,
     /// Per-account last error, for the settings window.
     pub errors: Vec<AccountError>,
     /// An attention alert is up.
@@ -118,6 +121,25 @@ pub struct EngineStatus {
     pub paused_until: Option<i64>,
     /// The shown account is being polled.
     pub polling: bool,
+    /// Every other account that has a reading, and every signed-out Claude
+    /// account, in path order: the panel and the Overview list them under the
+    /// shown one.
+    pub others: Vec<OtherReading>,
+}
+
+/// An account that isn't the shown one, and its last reading.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OtherReading {
+    /// The account's folder (a Claude config dir or a Codex home).
+    pub dir: PathBuf,
+    /// Whose usage it is.
+    pub provider: Provider,
+    /// Its last successful reading; `None` while it is signed out.
+    pub reading: Option<UsageReading>,
+    /// Seconds since it was read.
+    pub age_secs: Option<i64>,
+    /// A Claude account that needs signing in to again.
+    pub signed_out: bool,
 }
 
 /// The daemon state machine.
@@ -164,6 +186,8 @@ pub struct Engine {
     sent_aa: Option<u16>,
     /// The pace marker the device last got (`pm`).
     sent_pm: Option<u8>,
+    /// The inverted screensaver face the device last got (`fi`).
+    sent_fi: Option<u8>,
     /// The button actions the device last got (`k1`, `k2`, `k3`).
     sent_k: Option<[u32; 3]>,
     /// Last `th` sent.
@@ -222,6 +246,7 @@ impl Engine {
             sent_lv: None,
             sent_aa: None,
             sent_pm: None,
+            sent_fi: None,
             sent_k: None,
             sent_th: None,
             appearance: Appearance::default(),
@@ -352,6 +377,7 @@ impl Engine {
         self.sent_lv = None;
         self.sent_aa = None;
         self.sent_pm = None;
+        self.sent_fi = None;
         self.sent_k = None;
         self.sent_th = None;
         self.sent_tf = None;
@@ -609,6 +635,12 @@ impl Engine {
             && self.settings.codex_dirs.iter().all(|d| error(d).is_some_and(codex_signed_out))
     }
 
+    /// This Claude account's latest answer is that it's signed out.
+    fn claude_signed_out(&self, dir: &PathBuf) -> bool {
+        !self.is_codex(dir)
+            && self.accounts.get(dir).is_some_and(|a| matches!(a.last_error, Some(UsageError::NotLoggedIn(_))))
+    }
+
     /// Pick the shown account after new results. Returns whether it has
     /// numbers read in this cycle (a real poll).
     fn choose_active(&mut self, now: i64, ok_dirs: &[PathBuf], rekinded: &[PathBuf]) -> bool {
@@ -712,6 +744,7 @@ impl Engine {
         // A changed device setting goes out right away, like an event.
         let aa = self.settings.attention_anim.seconds();
         let pm = u8::from(self.settings.pace_marker);
+        let fi = u8::from(self.settings.face_invert);
         let k = self.settings.buttons.map(ButtonAction::code);
         let th = self.colors();
         let clock = clock_fields(self.settings.clock, utc(now), host.utc_offset_secs, host.prefers_12h);
@@ -719,6 +752,7 @@ impl Engine {
         let prefs_changed = self.sent_lv != Some(self.settings.liveliness)
             || self.sent_aa != Some(aa)
             || self.sent_pm != Some(pm)
+            || self.sent_fi != Some(fi)
             || self.sent_k != Some(k)
             || self.sent_th != Some(th)
             || self.sent_tf != Some(tf);
@@ -765,6 +799,7 @@ impl Engine {
             p.lv = Some(self.settings.liveliness);
             p.aa = Some(aa);
             p.pm = Some(pm);
+            p.fi = Some(fi);
             [p.k1, p.k2, p.k3] = k.map(Some);
             p.th = Some(th);
             // The Fable overlay's colour goes with Claude's numbers only; the
@@ -824,6 +859,9 @@ impl Engine {
         if let Some(pm) = w.payload.pm {
             self.sent_pm = Some(pm);
         }
+        if let Some(fi) = w.payload.fi {
+            self.sent_fi = Some(fi);
+        }
         if let (Some(k1), Some(k2), Some(k3)) = (w.payload.k1, w.payload.k2, w.payload.k3) {
             self.sent_k = Some([k1, k2, k3]);
         }
@@ -851,6 +889,7 @@ impl Engine {
             age_secs: st.and_then(|a| a.age(now)),
             stale: self.stale(now),
             logged_out: self.logged_out,
+            signed_out: self.active.as_ref().is_some_and(|a| self.claude_signed_out(a)),
             errors: self
                 .accounts
                 .iter()
@@ -902,6 +941,23 @@ impl Engine {
                 .active
                 .as_ref()
                 .is_some_and(|a| self.in_flight.contains(a) || self.codex_in_flight.contains(a)),
+            others: self
+                .accounts
+                .iter()
+                .filter(|(k, _)| self.active.as_ref() != Some(*k))
+                .filter_map(|(k, a)| {
+                    // With every account signed out the status says so itself.
+                    let signed_out = !self.logged_out && self.claude_signed_out(k);
+                    let reading = a.last.clone().filter(|_| !signed_out);
+                    (signed_out || reading.is_some()).then(|| OtherReading {
+                        dir: k.clone(),
+                        provider: self.provider(k),
+                        age_secs: a.age(now).filter(|_| reading.is_some()),
+                        reading,
+                        signed_out,
+                    })
+                })
+                .collect(),
         }
     }
 }
@@ -954,7 +1010,7 @@ mod tests {
         assert_eq!(w.kind, WriteKind::Poll);
         assert_eq!(
             w.payload.to_json(),
-            r#"{"s":15,"sr":60,"w":10,"wr":1440,"st":"allowed","acct":"pro","ok":true,"lv":3,"aa":120,"pm":0,"k1":1,"k2":2,"k3":6,"th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
+            r#"{"s":15,"sr":60,"w":10,"wr":1440,"st":"allowed","acct":"pro","ok":true,"lv":3,"aa":120,"pm":0,"fi":0,"k1":1,"k2":2,"k3":6,"th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
         );
         assert!(write(&mut e, T0 + 1).is_none());
     }
@@ -976,7 +1032,7 @@ mod tests {
         let w = write(&mut e, T0).unwrap();
         assert_eq!(
             w.payload.to_json(),
-            r#"{"s":0,"sr":-1,"w":48,"wr":1440,"st":"allowed","acct":"week","ok":true,"lv":3,"aa":120,"pm":0,"k1":1,"k2":2,"k3":6,"th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
+            r#"{"s":0,"sr":-1,"w":48,"wr":1440,"st":"allowed","acct":"week","ok":true,"lv":3,"aa":120,"pm":0,"fi":0,"k1":1,"k2":2,"k3":6,"th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
         );
         // An account with the limit still wakes at its session reset.
         e.on_poll_results(T0 + 200, vec![(dir.clone(), Ok(reading(5)))]);
@@ -995,7 +1051,7 @@ mod tests {
         assert_eq!(hb.kind, WriteKind::Heartbeat);
         assert_eq!(
             hb.payload.to_json(),
-            r#"{"s":15,"sr":55,"w":10,"wr":1435,"st":"allowed","acct":"pro","c":1,"ok":true,"rp":1,"lv":3,"aa":120,"pm":0,"k1":1,"k2":2,"k3":6,"th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
+            r#"{"s":15,"sr":55,"w":10,"wr":1435,"st":"allowed","acct":"pro","c":1,"ok":true,"rp":1,"lv":3,"aa":120,"pm":0,"fi":0,"k1":1,"k2":2,"k3":6,"th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
         );
         // Three misses: stale, heartbeats stop so the device's freshness lapses.
         for i in 1..=3 {
@@ -1572,6 +1628,20 @@ mod tests {
     }
 
     #[test]
+    fn face_invert_goes_out_with_the_data_and_when_it_changes() {
+        let mut e = Engine::new(settings(""));
+        e.on_poll_results(T0, vec![(PathBuf::from("/h/.claude"), Ok(reading(15)))]);
+        assert_eq!(write(&mut e, T0).unwrap().payload.fi, Some(0), "every data payload carries it");
+        assert!(write(&mut e, T0 + 1).is_none(), "nothing new");
+        e.update_settings(settings("face_invert = on\n"));
+        let w = write(&mut e, T0 + 2).expect("a new setting is sent right away");
+        assert_eq!((w.kind, w.payload.fi, w.payload.rp), (WriteKind::Event, Some(1), Some(1)));
+        assert!(write(&mut e, T0 + 3).is_none());
+        e.on_connected();
+        assert_eq!(write(&mut e, T0 + 4).unwrap().payload.fi, Some(1), "resent on a reconnect");
+    }
+
+    #[test]
     fn colors_go_out_with_the_data_and_when_they_change() {
         use crate::config::ColorToken;
         let mut e = Engine::new(settings(""));
@@ -1685,6 +1755,50 @@ mod tests {
 
     fn codex_ok(pct: u32) -> probe::Polled {
         Ok::<_, UsageError>(codex(pct)).into()
+    }
+
+    // The accounts that aren't shown are listed with their own numbers; the
+    // shown one is not repeated, and one with no reading yet is left out.
+    #[test]
+    fn the_other_accounts_are_listed_with_their_readings() {
+        let mut e = Engine::new(settings("codex_dirs = ~/.codex\n"));
+        let (claude, cx) = (PathBuf::from("/h/.claude"), PathBuf::from("/h/.codex"));
+        e.begin_poll(T0);
+        e.begin_codex_poll(T0);
+        assert!(e.status(T0).others.is_empty(), "nothing read yet");
+        e.on_poll_results(T0, vec![(claude.clone(), Ok(reading(10)))]);
+        assert!(e.status(T0).others.is_empty(), "Codex has no reading yet, and Claude is the shown one");
+        e.on_codex_results(T0 + 1, vec![(cx.clone(), codex_ok(30))]);
+        let st = e.status(T0 + 11);
+        assert_eq!(st.active_account, Some(claude));
+        let [o] = st.others.as_slice() else { panic!("one other account") };
+        assert_eq!(
+            (&o.dir, o.provider, o.reading.as_ref().and_then(|r| r.week.as_ref()).map(|w| w.pct), o.age_secs),
+            (&cx, Provider::Codex, Some(30), Some(10))
+        );
+    }
+
+    // A signed-out Claude account stays in the list, with no numbers, while
+    // Codex is shown: also after a restart, when it has never been read.
+    #[test]
+    fn a_signed_out_claude_account_is_listed_beside_codex() {
+        let mut e = Engine::new(settings("codex_dirs = ~/.codex\n"));
+        let (claude, cx) = (PathBuf::from("/h/.claude"), PathBuf::from("/h/.codex"));
+        let out = || vec![(PathBuf::from("/h/.claude"), Err::<UsageReading, _>(UsageError::NotLoggedIn("x".into())))];
+        e.on_poll_results(T0, out());
+        e.on_codex_results(T0 + 1, vec![(cx.clone(), codex_ok(30))]);
+        let st = e.status(T0 + 2);
+        assert_eq!((st.active_account, st.logged_out, st.signed_out), (Some(cx), false, false));
+        let [o] = st.others.as_slice() else { panic!("one other account") };
+        assert_eq!((&o.dir, o.signed_out, &o.reading, o.age_secs), (&claude, true, &None, None));
+        // Signed in again: its numbers are back.
+        e.on_poll_results(T0 + 200, vec![(claude.clone(), Ok(reading(10)))]);
+        let st = e.status(T0 + 200);
+        assert!(!st.signed_out && st.others.iter().all(|o| !o.signed_out));
+        // Signed out while it's the shown one, with numbers read before.
+        assert_eq!(st.active_account, Some(claude));
+        e.on_poll_results(T0 + 400, out());
+        assert!(e.status(T0 + 400).signed_out);
     }
 
     // A Codex account polls on its own track (never in the Claude plan),

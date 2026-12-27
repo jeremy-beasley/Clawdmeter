@@ -382,6 +382,14 @@ impl Items {
         self.status.set_text(format!("Clawdmeter · {label}"));
         let account = snap.account.as_deref().map(|a| crate::tilde(a, &paths.home));
         self.account.set_text(match (account, snap.age(now)) {
+            (Some(a), _) if snap.signed_out => format!("{a} · signed out"),
+            // The native menus list no other accounts, so a signed-out one
+            // joins this line.
+            (Some(a), Some(age)) if snap.others.iter().any(|o| o.signed_out) => {
+                let out: Vec<String> =
+                    snap.others.iter().filter(|o| o.signed_out).map(|o| format!("{}: signed out", o.name)).collect();
+                format!("{a} · updated {} · {}", crate::ago(age), out.join(" · "))
+            }
             (Some(a), Some(age)) => format!("{a} · updated {}", crate::ago(age)),
             (Some(a), None) => a,
             (None, _) if snap.logged_out => "Open Claude Code to sign in".into(),
@@ -789,6 +797,7 @@ impl TrayApp {
         if now - self.settings_at >= 5 {
             self.settings_at = now;
             if let Ok(s) = Settings::load(&self.paths) {
+                let _ = crate::ui::theme::follow_settings(&s);
                 self.settings = s;
             }
         }
@@ -1045,6 +1054,8 @@ fn run_locked(paths: Paths, _lock: Option<std::fs::File>) -> i32 {
     let check_now = Arc::new(AtomicBool::new(false));
     spawn_update_checker(paths.clone(), latest.clone(), check_now.clone());
     let settings = Settings::load(&paths).unwrap_or_else(|_| Settings::from_config(&Default::default(), &paths, None));
+    // Before the panel is built, so its first draw has the custom colours.
+    let _ = crate::ui::theme::follow_settings(&settings);
     let mut app = TrayApp {
         daemon: Some(daemon::spawn(paths.clone())),
         paths,

@@ -129,10 +129,31 @@ const ASSETS: &[(&str, &[u8])] = bundled![
     ],
 ];
 
+/// The marks of the tools whose usage the lists show: glyphs alone, no app
+/// tile, each as a white and a black mask so every one takes the same tint
+/// (the panel draws them as template images, the window picks by theme).
+const LOGOS: &[(&str, &[u8])] = &[
+    ("logos/claude-white.png", include_bytes!("../../assets/logos/claude-white.png")),
+    ("logos/claude-black.png", include_bytes!("../../assets/logos/claude-black.png")),
+    ("logos/antigravity-white.png", include_bytes!("../../assets/logos/antigravity-white.png")),
+    ("logos/antigravity-black.png", include_bytes!("../../assets/logos/antigravity-black.png")),
+    ("logos/openai-white.png", include_bytes!("../../assets/logos/openai-white.png")),
+    ("logos/openai-black.png", include_bytes!("../../assets/logos/openai-black.png")),
+    ("logos/xai-white.png", include_bytes!("../../assets/logos/xai-white.png")),
+    ("logos/xai-black.png", include_bytes!("../../assets/logos/xai-black.png")),
+];
+
+/// The bundled mask for the logo `key` (`OtherAccount::logo`): white for
+/// dark surfaces, black for light ones. `None`: no such logo.
+pub fn logo_path(key: &str, dark: bool) -> Option<String> {
+    let path = format!("logos/{key}-{}.png", if dark { "white" } else { "black" });
+    Assets::get(&path).map(|_| path)
+}
+
 impl Assets {
     /// The bytes of a bundled asset.
     pub fn get(path: &str) -> Option<&'static [u8]> {
-        ASSETS.iter().find(|(p, _)| *p == path).map(|(_, b)| *b)
+        ASSETS.iter().chain(LOGOS).find(|(p, _)| *p == path).map(|(_, b)| *b)
     }
 }
 
@@ -142,7 +163,12 @@ impl AssetSource for Assets {
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
-        Ok(ASSETS.iter().filter(|(p, _)| p.starts_with(path)).map(|(p, _)| SharedString::from(*p)).collect())
+        Ok(ASSETS
+            .iter()
+            .chain(LOGOS)
+            .filter(|(p, _)| p.starts_with(path))
+            .map(|(p, _)| SharedString::from(*p))
+            .collect())
     }
 }
 

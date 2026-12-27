@@ -3,6 +3,11 @@
 //! the device's (`THEME_*` in `firmware/src/theme.h`). Clawd orange is for
 //! Clawd and primary actions only. Light and dark follow the OS appearance.
 
+use std::sync::RwLock;
+
+use clawdmeter_core::config::{ColorToken, DeviceTheme};
+use clawdmeter_core::platform::Appearance;
+use clawdmeter_core::Settings;
 use gpui::{rgb, Rgba, WindowAppearance};
 
 /// Display face (Tiempos Text).
@@ -20,6 +25,42 @@ pub const R_ITEM: f32 = 8.0;
 pub const R_M: f32 = 12.0;
 /// Pill radius.
 pub const R_PILL: f32 = 999.0;
+
+/// The custom device palette's accent, green and red (0xRRGGBB), while
+/// `theme = custom`: the window and the tray panel draw their accent and
+/// usage colours in them, so the app matches the board. `None` for the
+/// presets and the OS-following themes, which keep the app's own colours.
+static DEVICE_COLORS: RwLock<Option<[u32; 3]>> = RwLock::new(None);
+
+/// Bumped whenever the followed colours change (a panel built once, like the
+/// macOS menu-bar one, redraws on a new value).
+static STYLE_VERSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The current style version, see [`follow_settings`].
+pub fn style_version() -> u64 {
+    STYLE_VERSION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Follow `settings`' custom palette (or stop following it). Called where
+/// the process re-reads the config: the tray's 5 s read and the window's.
+/// True when the colours changed, so a window should redraw.
+pub fn follow_settings(settings: &Settings) -> bool {
+    let p = settings.colors(Appearance::Dark);
+    let custom = matches!(settings.theme, DeviceTheme::Custom);
+    let colors = custom.then(|| [p.get(ColorToken::Accent), p.get(ColorToken::Green), p.get(ColorToken::Red)]);
+    let clawd_changed = crate::art::set_clawd_color(custom.then(|| p.get(ColorToken::Clawd)));
+    let changed = match DEVICE_COLORS.write() {
+        Ok(mut w) if *w != colors => {
+            *w = colors;
+            true
+        }
+        _ => clawd_changed,
+    } || clawd_changed;
+    if changed {
+        STYLE_VERSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    changed
+}
 
 /// Resolved colour tokens.
 #[derive(Debug, Clone, Copy)]
@@ -82,6 +123,7 @@ impl Theme {
             focus: rgb(0xe8a48b),
             dark: true,
         }
+        .with_device_colors()
     }
 
     /// The light tokens.
@@ -105,6 +147,18 @@ impl Theme {
             focus: rgb(0xc6613f),
             dark: false,
         }
+        .with_device_colors()
+    }
+
+    /// The custom device palette's accent, green and red over these tokens.
+    fn with_device_colors(mut self) -> Self {
+        if let Some([accent, ok, bad]) = DEVICE_COLORS.read().ok().and_then(|c| *c) {
+            self.accent = rgb(accent);
+            self.focus = rgb(accent);
+            self.ok = rgb(ok);
+            self.bad = rgb(bad);
+        }
+        self
     }
 
     /// Follow the window's appearance.

@@ -61,8 +61,11 @@ bool payload_parse(const char* json, UsageData* out, const char** err) {
     }
     // Codex (a trial): the provider, then its reset credits, each -1 when
     // absent (unknown, never 0).
-    d.codex = strcmp(doc["pv"] | "", "codex") == 0;
-    if (d.codex) d.fable_pct = -1;   // Fable is Claude's: never a strip on the Codex screen
+    const char* pv = doc["pv"] | "";
+    d.codex = strcmp(pv, "codex") == 0;
+    d.other = pv[0] && !d.codex;
+    if (d.other) copy_str(d.provider_name, sizeof(d.provider_name), doc["nm"] | "");
+    if (usage_not_claude(&d)) d.fable_pct = -1;   // Fable is Claude's: never a strip on their screens
     d.resets_held = clamp_count(doc["rc"]);
     JsonVariant rx = doc["rx"];
     d.resets_expiry_n = -1;

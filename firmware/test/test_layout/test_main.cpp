@@ -158,7 +158,7 @@ static void check_panel(const Panel& p) {
     // Inside a card.
     const int inner_w = L.card[0].w - 2 * L.pad_x, inner_h = L.card[0].h - 2 * L.pad_y;
     const int pill_w = 2 * L.pill_pad_x + 4;   // padding + PILL_GAP
-    for (int i : { 0, 1, 3, 4 })   // session, weekly, period, Codex: "100%" beside the pill
+    for (int i : { 0, 1, 3 })   // session, weekly, period: "100%" beside the pill
         if (text_w(L.pct_font, "100%") + pill_w + text_w(L.pill_font, L.pills[i]) > inner_w)
             fail("percentage vs pill", card(i == 0 ? 0 : 1));
     if (text_w(L.ent_pct_font, "100") + 4 + text_w(L.reset_font, "%") + pill_w

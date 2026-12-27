@@ -29,7 +29,8 @@
 //!   a quota (`monthlyLimit` of 0) the weekly window is the limit. A
 //!   monthly quota is not read here: that account is no data, never a
 //!   wrong "Weekly" number.
-//! * **These never reach the device.** They are listed in the app only.
+//! * **The device shows these only when swiped to** (`Engine::swiped`).
+//!   They are listed in the app beside the accounts.
 
 use std::path::Path;
 use std::time::Duration;

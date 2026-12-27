@@ -114,6 +114,8 @@ is faked behind `FlashHardware`.
   state and locks.
 - Config keys: `config_dirs`, `codex_dirs` (Codex homes; absent = the
   discovered default, empty = none: `Settings::apply_codex_default`),
+  `device_extra` (another tool's quota on the device instead, by name; a swipe
+  sets it, `Engine::swiped`, and `Settings::show_account` clears it),
   `device_account` (the account the device shows, from the Overview's
   drop-down, `ui/overview.rs` `account_control`, or the tray's "Show on
   device" submenu; both list `Settings::accounts` and show with two or

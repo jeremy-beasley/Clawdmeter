@@ -108,11 +108,11 @@ impl MenuShape {
 }
 
 /// How many accounts the "Show on device" submenu lists: every one
-/// ([`Settings::accounts`]) when there are two or more, else none (and no
-/// submenu).
+/// ([`Settings::accounts`]) when there are two or more, or when a swipe put
+/// another tool on the device (the way back), else none (and no submenu).
 fn device_accounts(settings: &Settings) -> usize {
     match settings.accounts().count() {
-        n if n >= 2 => n,
+        n if n >= 2 || settings.device_extra.is_some() => n,
         _ => 0,
     }
 }
@@ -120,7 +120,7 @@ fn device_accounts(settings: &Settings) -> usize {
 /// The "Show on device" submenu's items on every platform, as `(id, label,
 /// ticked)`: the latest active account (the default), then each account
 /// ([`Settings::accounts`]), Codex ones marked; the Overview's drop-down
-/// lists the same. Empty with fewer than two accounts. The ids are fixed
+/// lists the same. Empty when [`device_accounts`] is 0. The ids are fixed
 /// (`device-auto`, `device-<index>`, read back by [`device_pick`]), so a
 /// click still matches after a rebuild.
 fn device_choices(settings: &Settings, home: &Path) -> Vec<(String, String, bool)> {
@@ -128,11 +128,13 @@ fn device_choices(settings: &Settings, home: &Path) -> Vec<(String, String, bool
         return Vec::new();
     }
     let chosen = settings.chosen_account();
-    let mut choices = vec![("device-auto".to_owned(), LATEST_ACCOUNT.to_owned(), chosen.is_none())];
+    // Another tool's quota, swiped to on the device: none of these.
+    let account = settings.device_extra.is_none();
+    let mut choices = vec![("device-auto".to_owned(), LATEST_ACCOUNT.to_owned(), account && chosen.is_none())];
     choices.extend(settings.accounts().enumerate().map(|(i, (d, codex))| {
         let path = crate::tilde(&d.to_string_lossy(), home);
         let label = if codex { format!("{path} (Codex)") } else { path };
-        (format!("device-{i}"), label, chosen == Some(d))
+        (format!("device-{i}"), label, account && chosen == Some(d))
     }));
     choices
 }
@@ -169,7 +171,10 @@ fn device_menu(count: usize) -> Option<(Submenu, Vec<CheckMenuItem>)> {
 /// itself; this puts the saved choice back.
 fn set_device_items(menu: &Submenu, items: &[CheckMenuItem], settings: &Settings, home: &Path) {
     let choices = device_choices(settings, home);
-    menu.set_text(device_title(&choices));
+    menu.set_text(match &settings.device_extra {
+        Some(name) => format!("Show on device: {name}"),
+        None => device_title(&choices),
+    });
     for (item, (_, label, ticked)) in items.iter().zip(choices) {
         item.set_text(label);
         item.set_checked(ticked);
@@ -543,7 +548,7 @@ fn icon_for(state: TrayState) -> Option<Icon> {
 }
 
 /// The session and weekly meters' names. A Codex account's main meter (its
-/// 5-hour window, else its week) is "Codex", as the device labels it.
+/// 5-hour window, else its week) is "Codex"; the device shows OpenAI's mark instead.
 fn meter_labels(snap: &StatusSnapshot) -> (&'static str, &'static str) {
     match (snap.codex, snap.no_session_limit) {
         (true, true) => ("Session", "Codex"),
@@ -641,8 +646,8 @@ impl TrayApp {
             },
         };
         let saved = choice.clone();
-        match crate::ui::settings::write_settings(&self.paths, move |s, _| s.device_account = saved) {
-            Ok(()) => self.settings.device_account = choice,
+        match crate::ui::settings::write_settings(&self.paths, move |s, _| s.show_account(saved)) {
+            Ok(()) => self.settings.show_account(choice),
             Err(e) => log::warn!("couldn't save device_account: {e}"),
         }
     }
@@ -1193,6 +1198,10 @@ mod tests {
         assert_eq!(device_title(&device_choices(&settings(two), home)), "Show on device: Latest active account");
         assert_eq!(device_title(&chosen), "Show on device: ~/.codex (Codex)", "the choice shows with the menu closed");
         assert_eq!(device_accounts(&settings(two)), 2);
+        // One account, and a swipe put Grok on the device: the way back.
+        let swiped = settings("config_dirs = ~/.claude\ndevice_extra = Grok\n");
+        assert_eq!(device_accounts(&swiped), 1);
+        assert!(device_choices(&swiped, home).iter().all(|c| !c.2));
         assert_eq!(device_pick("device-auto"), Some(None));
         assert_eq!(device_pick("device-12"), Some(Some(12)));
         assert_eq!((device_pick("device-x"), device_pick("chime")), (None, None));

@@ -334,8 +334,78 @@ static void test_fuzz_one_clawd_at_every_attention_animation(void) {
     assert_one_clawd();
 }
 
+// On the meters a swipe asks for another account and leaves Clawd alone; a
+// tap still brings the face up, once the finger lifts.
+static void test_swipe_on_the_meters_is_not_a_tap(void) {
+    fresh_director();
+    run_for(3000);
+    TEST_ASSERT_EQUAL_STRING("home", director_beat_name());
+    director_touch_down(300, 200);
+    director_touch_move(180, 205);
+    director_touch_up();
+    TEST_ASSERT_EQUAL_STRING("home", director_beat_name());
+    TEST_ASSERT_EQUAL_INT(1, director_take_swipe());
+    TEST_ASSERT_EQUAL_INT(0, director_take_swipe());
+    director_touch_down(100, 200);
+    director_touch_move(220, 205);
+    director_touch_up();
+    TEST_ASSERT_EQUAL_INT(-1, director_take_swipe());
+    director_touch_down(200, 200);
+    TEST_ASSERT_EQUAL_STRING("home", director_beat_name());
+    director_touch_up();
+    TEST_ASSERT_EQUAL_STRING("peek", director_beat_name());
+    TEST_ASSERT_EQUAL_INT(0, director_take_swipe());
+}
+
+// An alert ends the moment the finger lands, and that touch is never a swipe.
+// Another tool's window never says whether Claude's has started.
+static void test_other_tools_leave_the_window_state(void) {
+    fresh_director();
+    UsageData d = live_payload();
+    send(d, no_signal());
+    TEST_ASSERT_FALSE(window_not_started);
+    d.other = true;
+    d.session_reset_mins = -1;
+    send(d, no_signal());
+    TEST_ASSERT_FALSE(window_not_started);
+    d.other = false;
+    send(d, no_signal());
+    TEST_ASSERT_TRUE(window_not_started);
+    d.other = d.weekly_only = true;
+    send(d, no_signal());
+    TEST_ASSERT_TRUE(window_not_started);
+}
+
+static void test_alert_takes_the_touch_as_it_lands(void) {
+    fresh_director();
+    run_for(3000);
+    director_alert("needs you");
+    run_for(500);
+    (void)director_take_dismissed();
+    director_touch_down(300, 200);
+    TEST_ASSERT_TRUE(director_take_dismissed());
+    director_touch_move(100, 200);
+    director_touch_up();
+    TEST_ASSERT_EQUAL_INT(0, director_take_swipe());
+}
+
+// One that comes up while the finger is already down outlives the lift.
+static void test_alert_under_the_finger_stays(void) {
+    fresh_director();
+    run_for(3000);
+    director_touch_down(300, 200);
+    director_alert("needs you");
+    director_touch_up();
+    TEST_ASSERT_FALSE(director_take_dismissed());
+    TEST_ASSERT_TRUE(attention_on);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_swipe_on_the_meters_is_not_a_tap);
+    RUN_TEST(test_other_tools_leave_the_window_state);
+    RUN_TEST(test_alert_takes_the_touch_as_it_lands);
+    RUN_TEST(test_alert_under_the_finger_stays);
     RUN_TEST(test_screensaver_calm_dip_keeps_one_clawd);
     RUN_TEST(test_fuzz_one_clawd_with_full_size_sprite);
     RUN_TEST(test_fuzz_one_clawd_without_full_size_sprite);

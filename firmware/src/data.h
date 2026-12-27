@@ -23,7 +23,10 @@ struct UsageData {
                              //   copied from w / wr by payload_parse
     bool codex;              // `pv` "codex": an OpenAI Codex account (a trial). The
                              //   numbers are drawn on the Codex screen (white bars,
-                             //   "Codex" pill) and never reach Clawd's rate math
+                             //   OpenAI's mark in Clawd's seat) and never reach Clawd's rate math
+    bool other;              // any other `pv`: another tool's quota (Antigravity, Grok),
+                             //   drawn like Codex under its own mark, never fed to Clawd
+    char provider_name[16];  // `nm` that tool's name, which picks the mark; "" = absent
     int16_t resets_held;     // `rc` Codex reset credits held (0-999); -1 = absent:
                              //   no Resets card
     int8_t  resets_expiry_n; // `rx` how many expiry dates came (0-10); -1 = absent
@@ -60,6 +63,10 @@ struct UsageData {
     bool ok;                 // data parse succeeded
     bool valid;              // false until first successful parse
 };
+
+// The numbers are another tool's, not Claude's: white bars, no Fable strip,
+// and a replay to Clawd's rate math.
+static inline bool usage_not_claude(const UsageData* d) { return d->codex || d->other; }
 
 // What session_pct measures: 0 the 5-hour session, 1 the week (weekly_only),
 // 2 the spend (enterprise). A change of kind is not a reset or a rise.

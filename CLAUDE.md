@@ -101,6 +101,8 @@ The app writes one complete JSON object per write to RX
   math), `rc`/`rx` its reset credits held and each held one's expiry date
   (≤ 10; absent = unknown). Fable is Claude's: `wf`/`fc` are never sent
   with `pv`, and the Codex screen never draws the strip.
+- Another tool's quota: `pv:"other"` with its name in `nm`, always a
+  replay, sent only once a swipe on the device picked it.
 - Attention: `b` (alert chime), `m` (ASCII message), `x` (clear).
 - Fast clock: `a` (activity 0–3), `e` + `es` (event `p`/`s`/`b` and its
   sequence), `n` (active sessions). `rp:1` marks the usage numbers as a replay
@@ -117,7 +119,8 @@ The app writes one complete JSON object per write to RX
   (`clawd_prefs.cpp`) so they apply from boot.
 - Device → app: `0x01` on REQ (`…-0004`) when it has no data yet;
   `{"dismiss":true}` on TX (`…-0003`) when a tap or the 2-minute timeout ends
-  an alert. The app clears its own alert and doesn't echo a clear back. Alerts
+  an alert; `{"swipe":1}` / `{"swipe":-1}` on TX asks for the next /
+  previous account. The app clears its own alert and doesn't echo a clear back. Alerts
   nobody clears expire in the app after 2 minutes (a test alert after 30 s);
   if the device still shows one, the app sends `x`.
 

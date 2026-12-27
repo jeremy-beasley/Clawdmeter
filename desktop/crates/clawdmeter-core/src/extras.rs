@@ -1,5 +1,5 @@
 //! Quota read from other tools' CLIs (Antigravity, Grok), listed beside the
-//! accounts in the app and never sent to the device.
+//! accounts in the app, and shown on the device once a swipe there picks one.
 
 /// How often each source is read.
 pub const POLL_SECS: i64 = 300;

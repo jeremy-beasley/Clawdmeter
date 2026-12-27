@@ -42,6 +42,8 @@ pub struct OverviewView {
     /// The account chosen for the device ([`Settings::chosen_account`]);
     /// `None`: the latest active one.
     device_account: Option<PathBuf>,
+    /// Another tool's quota swiped to on the device (`Settings::device_extra`).
+    device_extra: Option<String>,
     /// The account drop-down is open.
     account_menu_open: bool,
     /// The open drop-down's focus, for Escape.
@@ -69,6 +71,7 @@ impl OverviewView {
             skip_failed: false,
             accounts: Vec::new(),
             device_account: None,
+            device_extra: None,
             account_menu_open: false,
             account_menu_focus: cx.focus_handle(),
         };
@@ -81,9 +84,10 @@ impl OverviewView {
         if let Ok(s) = Settings::load(&self.paths) {
             self.desktop_chime = s.desktop_chime;
             self.accounts = s.accounts().map(|(d, codex)| (d.clone(), codex)).collect();
-            // Nothing left to pick: the drop-down is gone, so its menu is too.
-            self.account_menu_open &= self.accounts.len() > 1;
             self.device_account = s.chosen_account().cloned();
+            self.device_extra = s.device_extra.clone();
+            // Nothing left to pick: the drop-down is gone, so its menu is too.
+            self.account_menu_open &= self.has_account_choice();
             self.skipped_firmware = s.skipped_firmware;
         }
         if let Some(at) = self.refreshing {
@@ -510,7 +514,7 @@ impl Render for OverviewView {
             }
         };
         let refresh = self.snap.as_ref().map(|s| self.refresh_control(&t, s, now, cx));
-        let several = self.accounts.len() > 1;
+        let several = self.has_account_choice();
         // The top right: the refresh button, its note before it. With
         // several accounts the account drop-down comes first and the note
         // goes under them both; that side gives way (the drop-down's label
@@ -716,13 +720,20 @@ impl OverviewView {
         (note, button.into_any_element())
     }
 
+    /// Whether the account drop-down shows: two or more accounts, or one with
+    /// another tool swiped to on the device (the way back).
+    fn has_account_choice(&self) -> bool {
+        self.accounts.len() > 1 || self.device_extra.is_some()
+    }
+
     /// The drop-down that picks the account the device shows: the latest
     /// active one (the default) or one of them (`device_account`). Its menu
     /// hangs under it, right edges lined up.
     fn account_control(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let label = match &self.device_account {
-            Some(d) => tilde(&d.to_string_lossy(), &self.paths.home),
-            None => LATEST_ACCOUNT.to_owned(),
+        let label = match (&self.device_extra, &self.device_account) {
+            (Some(name), _) => name.clone(),
+            (None, Some(d)) => tilde(&d.to_string_lossy(), &self.paths.home),
+            (None, None) => LATEST_ACCOUNT.to_owned(),
         };
         let trigger = menu_button(
             t,
@@ -756,7 +767,7 @@ impl OverviewView {
                    hint: String,
                    choice: Option<PathBuf>,
                    cx: &mut Context<Self>| {
-            let ticked = self.device_account == choice;
+            let ticked = self.device_extra.is_none() && self.device_account == choice;
             let name = div()
                 .flex()
                 .items_center()
@@ -808,8 +819,8 @@ impl OverviewView {
     fn choose_account(&mut self, choice: Option<PathBuf>, cx: &mut Context<Self>) {
         self.account_menu_open = false;
         let saved = choice.clone();
-        match super::settings::write_settings(&self.paths, move |s, _| s.device_account = saved) {
-            Ok(()) => self.device_account = choice,
+        match super::settings::write_settings(&self.paths, move |s, _| s.show_account(saved)) {
+            Ok(()) => (self.device_account, self.device_extra) = (choice, None),
             Err(e) => log::warn!("couldn't save the device account: {e}"),
         }
         cx.notify();

@@ -533,7 +533,7 @@ static void fit_resets(Layout& L) {
             break;
         }
     }
-    L.resets_chips_y = 1 + pill_h + L.resets_gap;   // the pill sits 1 px down, as "Codex" does
+    L.resets_chips_y = 1 + pill_h + L.resets_gap;   // the pill sits 1 px down, as the usage pills do
 
     // The largest date, no bigger than the reset line and not under Styrene
     // 14 (unless the reset line is), that gets a row of three cells, with as

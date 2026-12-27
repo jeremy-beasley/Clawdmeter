@@ -216,7 +216,7 @@ folder with an `auth.json` is Codex, anything else Claude Code). A Codex
 account is shown once its own usage rises and stays until another account's
 does; until then a Claude account comes first, whatever the percentages
 (the Overview's drop-down picks one yourself). The
-device then draws white bars with a **Codex** pill and, on a weekly-only plan
+device then draws white bars with OpenAI's icon in Clawd's corner and, on a weekly-only plan
 such as the $100 Pro plan, a **Resets expire** card: the count of reset
 credits still held beside a ticket, and each one's expiry date, soonest
 first and highlighted (up to six on the largest panels; past that, "+N
@@ -230,6 +230,12 @@ shown beyond the trial note on the Accounts page.
 The device boots to the meters. Clawd performs his shows right on them,
 in front of the panels. Tap a show or the screensaver to send him back to
 his seat.
+Swipe left or right across the meters to show the next or previous account
+that has numbers: your Claude and Codex accounts, then Antigravity,
+Antigravity+ and Grok. While another tool's usage shows, its icon takes
+Clawd's place in the corner; he still comes out for alerts. The choice stays until you swipe again or pick an
+account in the app. The computer has to be connected.
+
 Tap the meters to bring Clawd's face up to the glass; tap again to send him
 back. A tap that wakes a sleeping panel only wakes it.
 
@@ -338,6 +344,7 @@ seconds and preserves comments and unknown keys when saving.
 | `color_<name>` | the default palette | The custom theme's colours as `rrggbb` (no `#`, which starts a comment): `color_bg`, `color_panel`, `color_text`, `color_dim`, `color_accent`, `color_green`, `color_amber`, `color_red`, `color_bar_bg`, `color_clawd`, `color_eye`, `color_fable` (the Fable strip in the weekly bar). Used only with `theme = custom` and kept while a preset is chosen. Set with **Custom +** under **Colors** on the Device page (a swatch or a typed hex code). The first time, Custom starts from the theme you're on and writes all twelve keys; from then on it keeps its own colours. A custom theme saved before `color_fable` existed starts it at the Dark theme's violet. |
 | `codex_dirs` | `~/.codex` when signed in | Comma-separated Codex folders (a trial). Absent: the Codex CLI's folder (`$CODEX_HOME`, else `~/.codex`) when it has an `auth.json`; empty: none. |
 | `device_account` | `auto` | The account the device shows: one of the `config_dirs` or `codex_dirs` folders, or `auto` (the same as no key) for the account whose usage increased most recently. A folder that isn't listed is ignored, and while the chosen account can't be read (not checked yet, its last three checks failed, or a Codex account's sign-in has ended) the device shows the automatic choice. Set with the drop-down at the top of the Overview or the tray's **Show on device** menu; removing the account from the Accounts page clears it. |
+| `device_extra` | none | Another tool's quota the device shows instead of an account: `Antigravity`, `Antigravity+` or `Grok`. Set by swiping on the device; picking an account in the app clears it. While it has no numbers the device shows the account. |
 | `poll_interval` | automatic | Override working and no-hooks polling intervals, in seconds. The scheduler enforces at least 120 seconds per account. Quiet and other-account schedules still apply. |
 | `heartbeat_interval` | `60` | Resend cached readings between usage checks. This does not fetch usage. Keep the default unless diagnosing the connection. |
 | `claude_path` | found on `PATH` | Full path to the Claude Code executable, if detection fails. |

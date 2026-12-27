@@ -358,6 +358,24 @@ static void test_swipe_on_the_meters_is_not_a_tap(void) {
 }
 
 // An alert ends the moment the finger lands, and that touch is never a swipe.
+// Another tool's window never says whether Claude's has started.
+static void test_other_tools_leave_the_window_state(void) {
+    fresh_director();
+    UsageData d = live_payload();
+    send(d, no_signal());
+    TEST_ASSERT_FALSE(window_not_started);
+    d.other = true;
+    d.session_reset_mins = -1;
+    send(d, no_signal());
+    TEST_ASSERT_FALSE(window_not_started);
+    d.other = false;
+    send(d, no_signal());
+    TEST_ASSERT_TRUE(window_not_started);
+    d.other = d.weekly_only = true;
+    send(d, no_signal());
+    TEST_ASSERT_TRUE(window_not_started);
+}
+
 static void test_alert_takes_the_touch_as_it_lands(void) {
     fresh_director();
     run_for(3000);
@@ -385,6 +403,7 @@ static void test_alert_under_the_finger_stays(void) {
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_swipe_on_the_meters_is_not_a_tap);
+    RUN_TEST(test_other_tools_leave_the_window_state);
     RUN_TEST(test_alert_takes_the_touch_as_it_lands);
     RUN_TEST(test_alert_under_the_finger_stays);
     RUN_TEST(test_screensaver_calm_dip_keeps_one_clawd);

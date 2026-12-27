@@ -79,8 +79,8 @@ pub struct Status {
     pub last_write_at: Option<i64>,
     /// `claude` CLI path in use (None = not found).
     pub claude: Option<PathBuf>,
-    /// Quota read from other tools' CLIs (Antigravity), listed beside the
-    /// accounts and never sent to the device.
+    /// Quota read from other tools' CLIs (Antigravity, Grok), listed beside
+    /// the accounts; on the device only once swiped to.
     pub extras: Vec<clawdmeter_core::extras::ExtraUsage>,
 }
 

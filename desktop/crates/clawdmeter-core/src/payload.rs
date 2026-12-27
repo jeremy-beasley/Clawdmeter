@@ -346,7 +346,8 @@ impl Payload {
         };
         Some(Payload {
             pv: Some("other".to_owned()),
-            nm: Some(x.name.clone()),
+            // The firmware keeps 15 ASCII characters.
+            nm: Some(x.name.replace(" · ", " ").chars().filter(char::is_ascii).take(15).collect()),
             rp: Some(1),
             ..Self::from_reading(&r, now)
         })

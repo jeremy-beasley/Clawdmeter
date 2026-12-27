@@ -337,7 +337,7 @@ impl Engine {
         let chosen = self.settings.device_extra.as_ref();
         let shown = self.extras.iter().find(|x| Some(&x.name) == chosen && x.week_pct.is_some()).cloned();
         if shown != self.shown_extra {
-            self.shown_changed |= shown.is_some() || self.active.is_some() || self.logged_out;
+            self.shown_changed |= shown.is_some() || self.active.is_some() || self.logged_out || self.codex_gone;
             self.shown_extra = shown;
         }
     }

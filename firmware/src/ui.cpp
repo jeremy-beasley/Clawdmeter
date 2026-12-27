@@ -934,7 +934,8 @@ static void apply_bar_colors(const UsageData* data) {
 static const uint8_t* mark_for(const UsageData* d) {
     if (d->codex) return L.small_icons ? icon_openai_small : icon_openai;
     if (!d->other) return nullptr;
-    if (!strncmp(d->provider_name, "Antigravity", 11)) return L.small_icons ? icon_antigravity_small : icon_antigravity;
+    if (!strcmp(d->provider_name, "Antigravity") || !strcmp(d->provider_name, "Antigravity+"))
+        return L.small_icons ? icon_antigravity_small : icon_antigravity;
     if (!strcmp(d->provider_name, "Grok")) return L.small_icons ? icon_xai_small : icon_xai;
     return nullptr;
 }

@@ -216,7 +216,7 @@ folder with an `auth.json` is Codex, anything else Claude Code). A Codex
 account is shown once its own usage rises and stays until another account's
 does; until then a Claude account comes first, whatever the percentages
 (the Overview's drop-down picks one yourself). The
-device then draws white bars with a **Codex** pill and, on a weekly-only plan
+device then draws white bars with OpenAI's icon in Clawd's corner and, on a weekly-only plan
 such as the $100 Pro plan, a **Resets expire** card: the count of reset
 credits still held beside a ticket, and each one's expiry date, soonest
 first and highlighted (up to six on the largest panels; past that, "+N

@@ -13,12 +13,13 @@ use crate::backoff::SavedBlock;
 use crate::cadence::{heartbeat_due, AccountClock, Cadence, PollReason, Scheduler};
 use crate::config::{ButtonAction, Palette, Settings};
 use crate::events::{Activity, HookEvent, Signal};
+use crate::extras::ExtraUsage;
 use crate::payload::{clock_fields, Payload};
 use crate::platform::Appearance;
 use crate::probe::{self, Plan as ProbePlan, Source};
 use crate::rate::{Mood, RateTracker};
 use crate::selector::PlanSelector;
-use crate::usage::{AccountState, Provider, UsageError, UsageReading, STALE_AFTER_MISSES};
+use crate::usage::{AccountState, Provider, UsageError, UsageReading, STALE_AFTER_MISSES, STALE_AFTER_SECS};
 
 /// `a` changes are sent at most this often (s).
 pub const ACTIVITY_MIN_INTERVAL: i64 = 5;
@@ -142,6 +143,15 @@ pub struct OtherReading {
     pub signed_out: bool,
 }
 
+/// What a swipe on the device picked ([`Engine::swiped`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DevicePick {
+    /// A Claude or Codex account (`device_account`).
+    Account(PathBuf),
+    /// Another tool's quota, by name (`device_extra`).
+    Extra(String),
+}
+
 /// The daemon state machine.
 #[derive(Debug)]
 pub struct Engine {
@@ -166,6 +176,10 @@ pub struct Engine {
     /// a reconnect resends an account the device never had as a poll: the
     /// next write sends them as a replay.
     shown_changed: bool,
+    /// The other tools' quotas, as last read ([`Engine::set_extras`]).
+    extras: Vec<ExtraUsage>,
+    /// The one of them on the device, in an account's place.
+    shown_extra: Option<ExtraUsage>,
     /// The account whose numbers last went out as a poll, so in the
     /// device's rate math.
     polled_account: Option<PathBuf>,
@@ -232,6 +246,8 @@ impl Engine {
             active: None,
             auto_active: None,
             shown_changed: false,
+            extras: Vec::new(),
+            shown_extra: None,
             polled_account: None,
             rate: RateTracker::default(),
             rate_account: None,
@@ -303,6 +319,50 @@ impl Engine {
             self.shown_changed |= shown.is_some();
             self.active = shown;
         }
+        self.pick_extra();
+    }
+
+    /// The other tools' quotas as they stand now (rows too old to trust
+    /// already dropped).
+    pub fn set_extras(&mut self, rows: Vec<ExtraUsage>) {
+        if rows != self.extras {
+            self.extras = rows;
+            self.pick_extra();
+        }
+    }
+
+    /// Put the chosen quota (`device_extra`) on the device, or the account
+    /// back once it isn't chosen or has no numbers. New numbers go out too.
+    fn pick_extra(&mut self) {
+        let chosen = self.settings.device_extra.as_ref();
+        let shown = self.extras.iter().find(|x| Some(&x.name) == chosen && x.week_pct.is_some()).cloned();
+        if shown != self.shown_extra {
+            self.shown_changed |= shown.is_some() || self.active.is_some() || self.logged_out;
+            self.shown_extra = shown;
+        }
+    }
+
+    /// What a swipe on the device moves to: `step` 1 the next, -1 the
+    /// previous of the accounts with a reading, then the other tools' quotas,
+    /// round and round. `None` when there is nothing else to show.
+    pub fn swiped(&self, step: i8) -> Option<DevicePick> {
+        let accounts = self.settings.accounts().map(|(d, _)| d).filter(|d| self.readable(d));
+        let mut stops: Vec<DevicePick> = accounts.cloned().map(DevicePick::Account).collect();
+        stops.extend(self.extras.iter().filter(|x| x.week_pct.is_some()).map(|x| DevicePick::Extra(x.name.clone())));
+        let shown = match &self.shown_extra {
+            Some(x) => Some(DevicePick::Extra(x.name.clone())),
+            None => self.active.clone().map(DevicePick::Account),
+        };
+        let n = stops.len();
+        let next = match stops.iter().position(|s| Some(s) == shown.as_ref()) {
+            Some(_) if n < 2 => return None,
+            Some(i) if step > 0 => (i + 1) % n,
+            Some(i) => (i + n - 1) % n,
+            // The shown one can't be read: it isn't a stop.
+            None if step > 0 => 0,
+            None => n.checked_sub(1)?,
+        };
+        stops.into_iter().nth(next)
     }
 
     /// Whether events.log exists.
@@ -381,6 +441,9 @@ impl Engine {
         self.sent_k = None;
         self.sent_th = None;
         self.sent_tf = None;
+        if self.shown_extra.is_some() {
+            self.shown_changed = true;
+        }
         // A fresh poll still waiting for its write goes out as one.
         let resend = !self.fresh_poll;
         if self.active.is_some() || self.logged_out {
@@ -710,10 +773,22 @@ impl Engine {
     /// automatic choice: each move between accounts is a jump in the
     /// device's rate math.
     fn shown_choice(&self) -> Option<PathBuf> {
-        let s = &self.settings;
-        let readable =
-            |d: &PathBuf| self.accounts.get(d).is_some_and(|a| a.last.is_some() && a.misses < STALE_AFTER_MISSES);
-        s.chosen_account().filter(|d| readable(d)).cloned().or_else(|| self.auto_active.clone())
+        let chosen = self.settings.chosen_account();
+        chosen.filter(|d| self.readable(d)).cloned().or_else(|| self.auto_active.clone())
+    }
+
+    /// The account has a reading, and its last polls didn't all miss.
+    fn readable(&self, d: &PathBuf) -> bool {
+        self.accounts.get(d).is_some_and(|a| a.last.is_some() && a.misses < STALE_AFTER_MISSES)
+    }
+
+    /// The numbers on the device are too old to keep sending: it dims them
+    /// on its own once writes stop.
+    fn device_stale(&self, now: i64) -> bool {
+        match &self.shown_extra {
+            Some(x) => now - x.read_at > STALE_AFTER_SECS,
+            None => self.stale(now),
+        }
     }
 
     fn active_state(&self) -> Option<&AccountState> {
@@ -757,35 +832,42 @@ impl Engine {
             || self.sent_th != Some(th)
             || self.sent_tf != Some(tf);
 
-        let (mut payload, kind) = if self.logged_out || (self.codex_gone && self.active.is_none()) {
-            if !(self.fresh_poll || self.attention.pending()) {
+        let extra = self.shown_extra.as_ref().and_then(|x| Payload::from_extra(x, utc(now)));
+        let no_account = self.logged_out || (self.codex_gone && self.active.is_none());
+        let (mut payload, kind) = if no_account && extra.is_none() {
+            if !(self.fresh_poll || self.attention.pending() || self.shown_changed) {
                 return None;
             }
             (Payload::no_data(), WriteKind::NoData)
         } else {
             // Nothing to show until the first good poll.
-            let reading = self.active_reading()?.clone();
+            let from_extra = extra.is_some();
+            let mut p = match extra {
+                Some(p) => p,
+                None => Payload::from_reading(self.active_reading()?, utc(now)),
+            };
+            let stale = self.device_stale(now);
             // Right after a switch the device gets the shown account's
             // numbers as a replay first, even fresh ones (a poll still
             // waiting from before the switch, or a reconnect's resend): the
             // jump from another account's numbers isn't usage.
-            let kind = if self.fresh_poll && !self.shown_changed {
+            // An account's poll means nothing while another tool's quota is up.
+            let kind = if self.fresh_poll && !self.shown_changed && !from_extra {
                 WriteKind::Poll
             } else if self.attention.pending() {
                 WriteKind::Attention
-            } else if (new_event || a_changed || n_changed || prefs_changed) && !self.stale(now) || self.shown_changed {
+            } else if (new_event || a_changed || n_changed || prefs_changed) && !stale || self.shown_changed {
                 // Any ok payload refreshes the device's DATA_FRESH_MS, so
                 // while the numbers are stale only alerts and polls go out
                 // and the device can show its stale state. A switch goes out
                 // even then, once, so the device shows the account the app
                 // does; it goes stale on its own when nothing follows.
                 WriteKind::Event
-            } else if !self.stale(now) && heartbeat_due(self.last_write, self.settings.heartbeat_interval, now) {
+            } else if !stale && heartbeat_due(self.last_write, self.settings.heartbeat_interval, now) {
                 WriteKind::Heartbeat
             } else {
                 return None;
             };
-            let mut p = Payload::from_reading(&reading, utc(now));
             if self.settings.reset_chime {
                 p.c = Some(1);
             }
@@ -1893,6 +1975,94 @@ mod tests {
         assert_eq!(e.status(T0 + 1301).active_account, Some(cx.clone()), "Codex rose last");
         let w = write(&mut e, T0 + 1301).unwrap();
         assert_eq!((w.kind, w.payload.rp, w.payload.pv.as_deref()), (WriteKind::Event, Some(1), Some("codex")));
+    }
+
+    fn quota(name: &str, session: Option<u32>, week: Option<u32>, read_at: i64) -> ExtraUsage {
+        ExtraUsage {
+            name: name.into(),
+            logo: "grok",
+            session_pct: session,
+            week_pct: week,
+            session_resets_at: session.map(|_| T0 + 3600),
+            week_resets_at: week.map(|_| T0 + 86_400),
+            read_at,
+        }
+    }
+
+    // A swipe goes round what has numbers, both ways: the accounts, then the
+    // other tools' quotas. A signed-out or unread account isn't a stop.
+    #[test]
+    fn a_swipe_goes_round_what_has_numbers() {
+        use DevicePick::{Account, Extra};
+        let (claude, cx) = (PathBuf::from("/h/.claude"), PathBuf::from("/h/.codex"));
+        let mut e = Engine::new(settings("codex_dirs = ~/.codex\n"));
+        assert_eq!((e.swiped(1), e.swiped(-1)), (None, None), "nothing read yet");
+        e.on_poll_results(T0, vec![(claude.clone(), Ok(reading(10)))]);
+        assert_eq!((e.swiped(1), e.swiped(-1)), (None, None), "nothing else to show");
+        e.on_codex_results(T0, vec![(cx.clone(), codex_ok(30))]);
+        e.set_extras(vec![quota("Antigravity", Some(5), Some(20), T0), quota("Empty", Some(5), None, T0)]);
+        assert_eq!(e.swiped(1), Some(Account(cx.clone())));
+        assert_eq!(e.swiped(-1), Some(Extra("Antigravity".into())), "no weekly number, no stop");
+        e.update_settings(settings("codex_dirs = ~/.codex\ndevice_extra = Antigravity\n"));
+        assert_eq!(e.swiped(1), Some(Account(claude.clone())));
+        assert_eq!(e.swiped(-1), Some(Account(cx.clone())));
+        for i in 1..=3 {
+            e.on_poll_results(T0 + i, vec![(claude.clone(), Err(UsageError::Timeout))]);
+        }
+        assert_eq!(e.swiped(1), Some(Account(cx)), "Claude can't be read");
+    }
+
+    // Another tool's quota on the device: its numbers under its name, always
+    // as a replay; an account's polls stay off it. The account comes back, as
+    // a replay, once the quota is swiped away or its numbers are gone.
+    #[test]
+    fn a_chosen_quota_takes_the_device() {
+        let claude = PathBuf::from("/h/.claude");
+        let mut e = Engine::new(settings(""));
+        e.on_poll_results(T0, vec![(claude.clone(), Ok(reading(10)))]);
+        assert_eq!(write(&mut e, T0).unwrap().kind, WriteKind::Poll);
+        e.set_extras(vec![quota("Grok", None, Some(20), T0)]);
+        assert!(write(&mut e, T0 + 1).is_none(), "not chosen: not sent");
+        let chosen = "device_extra = Grok\n";
+        e.update_settings(settings(chosen));
+        let w = write(&mut e, T0 + 1).unwrap();
+        let p = &w.payload;
+        assert_eq!(
+            (w.kind, p.rp, p.pv.as_deref(), p.nm.as_deref()),
+            (WriteKind::Event, Some(1), Some("other"), Some("Grok"))
+        );
+        assert_eq!((p.acct.as_deref(), p.w, p.wf, p.fc), (Some("week"), Some(20), None, None));
+        assert!(p.encode(500).len() <= 500);
+        assert_eq!(e.status(T0 + 1).active_account, Some(claude.clone()), "the app's own view keeps its account");
+        e.on_poll_results(T0 + 2, vec![(claude.clone(), Ok(reading(11)))]);
+        assert!(write(&mut e, T0 + 2).is_none(), "Claude's poll isn't Grok's");
+        e.on_connected();
+        assert_eq!(write(&mut e, T0 + 3).unwrap().payload.pv.as_deref(), Some("other"));
+        // Fresh numbers go out; old ones stop, so the device dims them.
+        e.set_extras(vec![quota("Grok", None, Some(21), T0 + 300)]);
+        assert_eq!(write(&mut e, T0 + 300).unwrap().payload.w, Some(21));
+        assert_eq!(write(&mut e, T0 + 400).unwrap().kind, WriteKind::Heartbeat);
+        assert!(write(&mut e, T0 + 301 + STALE_AFTER_SECS).is_none());
+        // Gone: Claude again, as a replay; then its next poll is a poll.
+        e.set_extras(vec![]);
+        let w = write(&mut e, T0 + 2000).unwrap();
+        assert_eq!((w.kind, w.payload.rp, w.payload.pv, w.payload.s), (WriteKind::Event, Some(1), None, Some(11)));
+        e.on_poll_results(T0 + 2001, vec![(claude, Ok(reading(12)))]);
+        assert_eq!(write(&mut e, T0 + 2001).unwrap().kind, WriteKind::Poll);
+    }
+
+    // Signed out of every account, a chosen quota still shows; without its
+    // numbers the device gets "no data".
+    #[test]
+    fn a_quota_shows_with_every_account_signed_out() {
+        let claude = PathBuf::from("/h/.claude");
+        let mut e = Engine::new(settings("device_extra = Grok\n"));
+        e.on_poll_results(T0, vec![(claude, Err(UsageError::NotLoggedIn("x".into())))]);
+        assert_eq!(write(&mut e, T0).unwrap().kind, WriteKind::NoData);
+        e.set_extras(vec![quota("Grok", None, Some(20), T0)]);
+        assert_eq!(write(&mut e, T0 + 1).unwrap().payload.nm.as_deref(), Some("Grok"));
+        e.set_extras(vec![]);
+        assert_eq!(write(&mut e, T0 + 2).unwrap().kind, WriteKind::NoData);
     }
 
     // A chosen account that can't be read (not yet, signed out, failing,

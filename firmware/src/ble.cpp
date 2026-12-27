@@ -638,6 +638,14 @@ void ble_send_dismiss(void) {
     }
 }
 
+void ble_send_swipe(int step) {
+    if (state == BLE_STATE_CONNECTED && tx_char) {
+        tx_char->setValue(step > 0 ? "{\"swipe\":1}" : "{\"swipe\":-1}");
+        tx_char->notify();
+        Serial.printf("BLE: %s account asked for\n", step > 0 ? "next" : "previous");
+    }
+}
+
 void ble_set_battery_level(int pct) {
     if (!hid_dev || pct < 0) return;
     if (pct > 100) pct = 100;

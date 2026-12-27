@@ -128,11 +128,13 @@ fn device_choices(settings: &Settings, home: &Path) -> Vec<(String, String, bool
         return Vec::new();
     }
     let chosen = settings.chosen_account();
-    let mut choices = vec![("device-auto".to_owned(), LATEST_ACCOUNT.to_owned(), chosen.is_none())];
+    // Another tool's quota, swiped to on the device: none of these.
+    let account = settings.device_extra.is_none();
+    let mut choices = vec![("device-auto".to_owned(), LATEST_ACCOUNT.to_owned(), account && chosen.is_none())];
     choices.extend(settings.accounts().enumerate().map(|(i, (d, codex))| {
         let path = crate::tilde(&d.to_string_lossy(), home);
         let label = if codex { format!("{path} (Codex)") } else { path };
-        (format!("device-{i}"), label, chosen == Some(d))
+        (format!("device-{i}"), label, account && chosen == Some(d))
     }));
     choices
 }
@@ -169,7 +171,10 @@ fn device_menu(count: usize) -> Option<(Submenu, Vec<CheckMenuItem>)> {
 /// itself; this puts the saved choice back.
 fn set_device_items(menu: &Submenu, items: &[CheckMenuItem], settings: &Settings, home: &Path) {
     let choices = device_choices(settings, home);
-    menu.set_text(device_title(&choices));
+    menu.set_text(match &settings.device_extra {
+        Some(name) => format!("Show on device: {name}"),
+        None => device_title(&choices),
+    });
     for (item, (_, label, ticked)) in items.iter().zip(choices) {
         item.set_text(label);
         item.set_checked(ticked);
@@ -641,8 +646,8 @@ impl TrayApp {
             },
         };
         let saved = choice.clone();
-        match crate::ui::settings::write_settings(&self.paths, move |s, _| s.device_account = saved) {
-            Ok(()) => self.settings.device_account = choice,
+        match crate::ui::settings::write_settings(&self.paths, move |s, _| s.show_account(saved)) {
+            Ok(()) => self.settings.show_account(choice),
             Err(e) => log::warn!("couldn't save device_account: {e}"),
         }
     }

@@ -38,6 +38,15 @@ bool director_take_dismissed(void);         // an alert ended on the device sinc
 // tapping the aquarium: the face comes up, curious, for a while (a tap on it
 // sends it back); anywhere else it means "show me the meters".
 void director_tap(int x);
+// The finger as LVGL reports it (wired internally). On the meters a touch is
+// a tap or a sideways swipe (swipe.h), so his reaction waits for the lift;
+// everywhere else, and for an alert, it's a tap the moment it lands.
+void director_touch_down(int x, int y);
+void director_touch_move(int x, int y);
+void director_touch_up(void);
+// A swipe since the last call: +1 left (the next account), -1 right (the
+// previous one), 0 none. The app picks what to show and sends its numbers.
+int director_take_swipe(void);
 // While on, the panel is the pairing control (the touch-hold re-pair on
 // boards without a PWR button): a tap on the meters still counts as you
 // being here and dismisses an alert, but Clawd doesn't peek, so the hint

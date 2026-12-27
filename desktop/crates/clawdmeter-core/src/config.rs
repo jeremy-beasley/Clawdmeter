@@ -478,6 +478,10 @@ pub struct Settings {
     /// recently. The engine falls back to that choice while this one isn't
     /// listed or can't be read ([`crate::engine::Engine`]).
     pub device_account: Option<PathBuf>,
+    /// Another tool's quota the device shows instead of an account
+    /// (`device_extra`, an [`crate::extras::ExtraUsage`] name), picked by
+    /// swiping on it. While it has no numbers the account above shows.
+    pub device_extra: Option<String>,
     /// `/usage` poll interval while a session is working (s, >= 10).
     pub poll_interval: u64,
     /// True when `poll_interval` came from the file or the env var, in which
@@ -642,6 +646,13 @@ impl Settings {
         self.accounts().map(|(d, _)| d).find(|d| *d == chosen)
     }
 
+    /// Show `account` on the device (`None`: the latest active one), and no
+    /// longer another tool's quota.
+    pub fn show_account(&mut self, account: Option<PathBuf>) {
+        self.device_account = account;
+        self.device_extra = None;
+    }
+
     /// The palette the device gets (`th`): for System (Dark or Light) and
     /// Solarized (its Dark or Light), the one the OS's `appearance` picks;
     /// the chosen preset's; or the custom colours.
@@ -686,6 +697,7 @@ impl Settings {
                 .map(str::trim)
                 .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("auto"))
                 .map(|s| paths.expand_tilde(s)),
+            device_extra: cfg.get("device_extra").map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned),
             poll_interval,
             poll_interval_explicit: file_poll.is_some() || env_default.is_some(),
             heartbeat_interval,
@@ -802,6 +814,12 @@ impl Settings {
             match &self.device_account {
                 Some(d) => cfg.set("device_account", &list(std::slice::from_ref(d))),
                 None => cfg.remove("device_account"),
+            }
+        }
+        if current.device_extra != self.device_extra {
+            match &self.device_extra {
+                Some(name) => cfg.set("device_extra", name),
+                None => cfg.remove("device_extra"),
             }
         }
         if current.poll_interval != self.poll_interval {
@@ -1049,6 +1067,22 @@ mod tests {
     // The account the device shows: a folder, or automatic (no key, `auto`
     // or empty). Saving writes it like the folder lists and drops it for
     // automatic.
+    // A swiped-to quota stays in the file until an account is picked again.
+    #[test]
+    fn device_extra() {
+        let p = Paths::under(Path::new("/home/u"));
+        let mut cfg = ConfigFile::parse("device_account = ~/.codex\n");
+        let mut s = Settings::from_config(&cfg, &p, None);
+        assert_eq!(s.device_extra, None);
+        s.device_extra = Some("Antigravity+".into());
+        s.apply_to(&mut cfg, &p);
+        assert_eq!((cfg.get("device_extra"), cfg.get("device_account")), (Some("Antigravity+"), Some("~/.codex")));
+        assert_eq!(Settings::from_config(&cfg, &p, None).device_extra, s.device_extra);
+        s.show_account(None);
+        s.apply_to(&mut cfg, &p);
+        assert_eq!((cfg.get("device_extra"), cfg.get("device_account")), (None, None));
+    }
+
     #[test]
     fn device_account() {
         let p = paths();

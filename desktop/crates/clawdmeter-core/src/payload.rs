@@ -2,7 +2,7 @@
 //!
 //! Keys match `payload_parse()` in `firmware/src/payload.cpp`, in the order
 //! the old daemons wrote them, plus the Fable weekly % `wf`, the Codex keys
-//! `pv`, `rc`, `rx`, the additive fast-clock fields `a`, `e`, `es`, `n`, `rp`
+//! `pv`, `nm`, `rc`, `rx`, the additive fast-clock fields `a`, `e`, `es`, `n`, `rp`
 //! and the device settings `lv`, `aa`, `pm`, `fi`, `k1`–`k3`, `th` and `fc` (old
 //! firmware ignores unknown keys).
 
@@ -10,7 +10,8 @@ use chrono::{DateTime, Datelike, Months, TimeZone, Utc};
 use serde::Serialize;
 
 use crate::config::{ClockMode, Palette, Rgb};
-use crate::usage::{Provider, ResetCredits, SpendPeriod, UsageReading};
+use crate::extras::ExtraUsage;
+use crate::usage::{Provider, ResetCredits, SessionLimit, SpendPeriod, UsageReading, Window};
 
 /// One device payload. `None` fields are omitted.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -43,9 +44,13 @@ pub struct Payload {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub acct: Option<String>,
     /// Whose usage the numbers are: "codex" for a Codex account (the device
-    /// draws its Codex screen); absent for Claude.
+    /// draws its Codex screen), "other" for another tool's quota, named by
+    /// `nm`; absent for Claude.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pv: Option<String>,
+    /// The tool's name for its pill, with `pv` "other".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nm: Option<String>,
     /// Codex reset credits held. Absent when unknown: no Resets card.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rc: Option<u32>,
@@ -140,8 +145,8 @@ pub struct Payload {
 
 /// Every key [`Payload`] can emit, in serialization order.
 pub const PAYLOAD_KEYS: &[&str] = &[
-    "s", "sr", "w", "wr", "wf", "st", "acct", "pv", "rc", "rx", "tp", "pd", "rd", "t", "tf", "c", "ok", "b", "m", "x",
-    "a", "e", "es", "n", "rp", "lv", "aa", "pm", "fi", "k1", "k2", "k3", "th", "fc",
+    "s", "sr", "w", "wr", "wf", "st", "acct", "pv", "nm", "rc", "rx", "tp", "pd", "rd", "t", "tf", "c", "ok", "b", "m",
+    "x", "a", "e", "es", "n", "rp", "lv", "aa", "pm", "fi", "k1", "k2", "k3", "th", "fc",
 ];
 
 /// The fast-clock keys added in v0.4 (old firmware ignores them).
@@ -324,6 +329,27 @@ impl Payload {
             }
         }
         p
+    }
+
+    /// Another tool's quota (Antigravity, Grok): the usual usage keys under
+    /// its own name. Always a replay, so firmware that doesn't know `pv`
+    /// "other" keeps it out of the rate math too. `None` without a weekly
+    /// window: the device would draw the gap as 0 %.
+    pub fn from_extra(x: &ExtraUsage, now: DateTime<Utc>) -> Option<Self> {
+        let window =
+            |pct: u32, at: Option<i64>| Window { pct, resets_at: at.and_then(|t| Utc.timestamp_opt(t, 0).single()) };
+        let r = UsageReading {
+            week: Some(window(x.week_pct?, x.week_resets_at)),
+            session: x.session_pct.map(|p| window(p, x.session_resets_at)),
+            session_limit: if x.session_pct.is_some() { SessionLimit::Applies } else { SessionLimit::Absent },
+            ..Default::default()
+        };
+        Some(Payload {
+            pv: Some("other".to_owned()),
+            nm: Some(x.name.clone()),
+            rp: Some(1),
+            ..Self::from_reading(&r, now)
+        })
     }
 
     /// The "no data" payload (every account logged out).
@@ -653,6 +679,7 @@ mod tests {
             st: Some("overage".into()),
             acct: Some("week".into()),
             pv: Some("codex".into()),
+            nm: None, // never with Codex's own keys
             rc: Some(999),
             rx: Some(vec!["Sep 30".into(); ResetCredits::MAX_EXPIRIES]),
             tp: Some(100),
@@ -696,6 +723,7 @@ mod tests {
             st: Some("allowed".into()),
             acct: Some("pro".into()),
             pv: Some("codex".into()),
+            nm: Some("Grok".into()),
             rc: Some(3),
             rx: Some(vec!["Dec 1".into()]),
             tp: Some(1),

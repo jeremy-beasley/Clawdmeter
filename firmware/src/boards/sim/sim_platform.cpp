@@ -151,8 +151,9 @@ void sim_pump(void) {
     }
 }
 
-// SIM_TAPS="ms@x,y;ms@x,y+hold" — a finger press at each time, 120 ms
-// long unless `+hold` gives its length in ms (a touch hold).
+// SIM_TAPS="ms@x,y;ms@x,y+hold;ms@x,y>x2,y2" — a finger press at each time,
+// 120 ms long unless `+hold` gives its length in ms (a touch hold). `>x2,y2`
+// slides the finger there meanwhile (a swipe).
 bool sim_scripted_touch(uint16_t* x, uint16_t* y) {
     static const char* taps = NULL;
     static bool loaded = false;
@@ -170,7 +171,19 @@ bool sim_scripted_touch(uint16_t* x, uint16_t* y) {
         const char* semi = strchr(p, ';');
         const char* plus = strchr(atp, '+');
         unsigned long len = (plus && (!semi || plus < semi)) ? strtoul(plus + 1, NULL, 10) : 120;
-        if (now >= at && now < at + len) { *x = (uint16_t)tx; *y = (uint16_t)ty; return true; }
+        const char* gt = strchr(atp, '>');
+        if (now >= at && now < at + len) {
+            if (gt && (!semi || gt < semi)) {
+                const char* cm2 = strchr(gt, ',');
+                const int x2 = atoi(gt + 1), y2 = cm2 ? atoi(cm2 + 1) : ty;
+                // There a little before the lift, so the last point is seen.
+                const long t = (long)(now - at) * 5 / 4, l = (long)len;
+                tx += (int)((x2 - tx) * (t > l ? l : t) / l);
+                ty += (int)((y2 - ty) * (t > l ? l : t) / l);
+            }
+            *x = (uint16_t)tx; *y = (uint16_t)ty;
+            return true;
+        }
         p = semi ? semi + 1 : NULL;
     }
     return false;

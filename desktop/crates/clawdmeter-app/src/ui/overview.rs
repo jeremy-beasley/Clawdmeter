@@ -42,6 +42,8 @@ pub struct OverviewView {
     /// The account chosen for the device ([`Settings::chosen_account`]);
     /// `None`: the latest active one.
     device_account: Option<PathBuf>,
+    /// Another tool's quota swiped to on the device (`Settings::device_extra`).
+    device_extra: Option<String>,
     /// The account drop-down is open.
     account_menu_open: bool,
     /// The open drop-down's focus, for Escape.
@@ -69,6 +71,7 @@ impl OverviewView {
             skip_failed: false,
             accounts: Vec::new(),
             device_account: None,
+            device_extra: None,
             account_menu_open: false,
             account_menu_focus: cx.focus_handle(),
         };
@@ -84,6 +87,7 @@ impl OverviewView {
             // Nothing left to pick: the drop-down is gone, so its menu is too.
             self.account_menu_open &= self.accounts.len() > 1;
             self.device_account = s.chosen_account().cloned();
+            self.device_extra = s.device_extra.clone();
             self.skipped_firmware = s.skipped_firmware;
         }
         if let Some(at) = self.refreshing {
@@ -720,9 +724,10 @@ impl OverviewView {
     /// active one (the default) or one of them (`device_account`). Its menu
     /// hangs under it, right edges lined up.
     fn account_control(&self, t: &Theme, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let label = match &self.device_account {
-            Some(d) => tilde(&d.to_string_lossy(), &self.paths.home),
-            None => LATEST_ACCOUNT.to_owned(),
+        let label = match (&self.device_extra, &self.device_account) {
+            (Some(name), _) => name.clone(),
+            (None, Some(d)) => tilde(&d.to_string_lossy(), &self.paths.home),
+            (None, None) => LATEST_ACCOUNT.to_owned(),
         };
         let trigger = menu_button(
             t,
@@ -756,7 +761,7 @@ impl OverviewView {
                    hint: String,
                    choice: Option<PathBuf>,
                    cx: &mut Context<Self>| {
-            let ticked = self.device_account == choice;
+            let ticked = self.device_extra.is_none() && self.device_account == choice;
             let name = div()
                 .flex()
                 .items_center()
@@ -808,8 +813,8 @@ impl OverviewView {
     fn choose_account(&mut self, choice: Option<PathBuf>, cx: &mut Context<Self>) {
         self.account_menu_open = false;
         let saved = choice.clone();
-        match super::settings::write_settings(&self.paths, move |s, _| s.device_account = saved) {
-            Ok(()) => self.device_account = choice,
+        match super::settings::write_settings(&self.paths, move |s, _| s.show_account(saved)) {
+            Ok(()) => (self.device_account, self.device_extra) = (choice, None),
             Err(e) => log::warn!("couldn't save the device account: {e}"),
         }
         cx.notify();

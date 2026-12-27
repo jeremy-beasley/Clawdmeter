@@ -23,8 +23,8 @@
 //! * **A reset of 1970-01-01 is "not started"**, the CLI's way of saying the
 //!   window hasn't begun: no reset time, never a date in 1970.
 //! * **A group with no bucket we know is no data**, not a zero.
-//! * **These never reach the device.** They are listed in the app only; the
-//!   board keeps showing the account its selector chose.
+//! * **The selector never picks these.** They are listed in the app, and
+//!   reach the device only when a swipe on it asks for one.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

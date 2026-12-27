@@ -876,10 +876,10 @@ static void draw_resets_card(const UsageData* d) {
 // Fable overlay (Fable is Claude's).
 static void apply_bar_colors(const UsageData* data) {
     const bool mono = board_caps().mono_panel;
-    const ThemeColor tick = data->codex && !mono ? TH_DIM : TH_TEXT;
+    const ThemeColor tick = usage_not_claude(data) && !mono ? TH_DIM : TH_TEXT;
     lv_obj_set_style_bg_color(tick_session, theme_color(tick), 0);
     lv_obj_set_style_bg_color(tick_weekly, theme_color(tick), 0);
-    if (data->codex) {
+    if (usage_not_claude(data)) {
         hide_fable(fable_session);
         hide_fable(fable_weekly);
         lv_obj_set_style_bg_color(bar_session, theme_color(TH_TEXT), LV_PART_INDICATOR);
@@ -918,6 +918,21 @@ static void apply_bar_colors(const UsageData* data) {
     lv_obj_set_style_bg_color(bar_weekly,
         bar_color(data->weekly_pct, data->weekly_reset_mins, PACE_WEEK_MINS), LV_PART_INDICATOR);
     place_pace_tick(tick_weekly, pace_elapsed_pct(data->weekly_reset_mins, PACE_WEEK_MINS));
+}
+
+// Another tool's name in the first card's pill, cut to the room beside the
+// percentage. A last "+" stays: it tells "Antigravity+" from "Antigravity".
+static void set_provider_pill(const UsageData* data) {
+    char name[sizeof(data->provider_name)];
+    snprintf(name, sizeof(name), "%s", data->provider_name[0] ? data->provider_name : "Other");
+    const int32_t room = L.card[0].w - 2 * L.pad_x - layout_text_width(L.pct_font, "100%") - 2 * L.pill_pad_x - 4;
+    size_t n = strlen(name);
+    const bool plus = n > 1 && name[n - 1] == '+';
+    while (n > 2 && layout_text_width(L.pill_font, name) > room) {
+        name[--n] = '\0';
+        if (plus) name[n - 1] = '+';
+    }
+    lv_label_set_text(lbl_session_label, name);
 }
 
 // Enterprise Period box: the bar's fill and the recoloured pace + reset text.
@@ -999,9 +1014,10 @@ void ui_update(const UsageData* data) {
     } else {
         // No 5-hour limit (verified Ultra): the week moves up into the first
         // card and the second card goes away. A Codex account's main meter is
-        // "Codex", whichever window it is.
+        // "Codex", and another tool's its name, whichever window it is.
         lv_obj_set_style_text_font(lbl_session_pct, L.pct_font, 0);
-        lv_label_set_text(lbl_session_label, L.pills[data->codex ? 4 : data->weekly_only ? 1 : 0]);
+        if (data->other) set_provider_pill(data);
+        else lv_label_set_text(lbl_session_label, L.pills[data->codex ? 4 : data->weekly_only ? 1 : 0]);
         lv_obj_clear_flag(lbl_session_reset, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(lbl_session_pct_sym, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(lbl_spending_desc,   LV_OBJ_FLAG_HIDDEN);

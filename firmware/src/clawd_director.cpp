@@ -9,6 +9,7 @@
 #include "minimal_mode.h"
 #include "hal/board_caps.h"
 #include "usage_rate.h"
+#include "swipe.h"
 #include <Arduino.h>
 #include <lvgl.h>
 #include <string.h>
@@ -44,6 +45,8 @@ static bool     notice_wake = false;  // B_FACE_HOME: blink first (he noticed yo
 static bool     attention_on = false;
 static bool     attention_dismissed = false;  // ended here; the app hasn't heard
 static bool     pairing_touch = false;        // director_set_pairing_touch
+static Swipe    touch = {};                   // the finger on the meters: tap or swipe
+static int      swipe_pending = 0;            // the app hasn't heard (director_take_swipe)
 static uint32_t attention_since = 0;
 static bool     attn_anim_done = false;       // Clawd's part of the alert is over; it stays up
 static AttnFrom attn_from = ATTN_FROM_HOME;   // what it interrupted
@@ -293,11 +296,55 @@ void director_set_liveliness(int level) {
     mascot_autonomy(beat == B_HOME && !minimal && t.idle_acts);
 }
 
+void director_touch_down(int x, int y) {
+    swipe_cancel(&touch);
+    // Only the meters have accounts to swipe between. An alert, the face, a
+    // show and the pairing hint take the touch as it lands.
+    if (attention_on || pairing_touch || (beat != B_HOME && beat != B_CORNER)) {
+        director_tap(x);
+        return;
+    }
+    engage();
+    swipe_begin(&touch, x, y, board_caps().width);
+}
+
+void director_touch_move(int x, int y) {
+    const SwipeEvent ev = swipe_move(&touch, x, y);
+    if (ev != SWIPE_LEFT && ev != SWIPE_RIGHT) return;
+    engage();
+    swipe_pending = ev == SWIPE_LEFT ? 1 : -1;
+    Serial.printf("[%lu] director: swipe %s\n", (unsigned long)now_ms(), ev == SWIPE_LEFT ? "left" : "right");
+}
+
+void director_touch_up(void) {
+    // An alert that came up under the finger hasn't been seen: it stays.
+    if (swipe_end(&touch) == SWIPE_TAP && !attention_on) director_tap(touch.x0);
+}
+
+int director_take_swipe(void) {
+    const int s = swipe_pending;
+    swipe_pending = 0;
+    return s;
+}
+
 static void indev_cb(lv_event_t* e) {
-    (void)e;
     lv_point_t p = { 0, 0 };
     if (touch_indev) lv_indev_get_point(touch_indev, &p);
-    director_tap(p.x);
+    if ((intptr_t)lv_event_get_user_data(e) == LV_EVENT_PRESSED) {
+        director_touch_down(p.x, p.y);
+    } else {
+        director_touch_move(p.x, p.y);   // a flick can end between two ticks
+        director_touch_up();
+    }
+}
+
+// LVGL tells an indev callback about presses and releases but not moves, so
+// the tick follows the finger while it could still become a swipe.
+static void follow_finger(void) {
+    if (!touch_indev || !touch.tracking) return;
+    lv_point_t p = { 0, 0 };
+    lv_indev_get_point(touch_indev, &p);
+    director_touch_move(p.x, p.y);
 }
 
 void director_on_payload(const UsageData* d, const SignalsUpdate* sig) {
@@ -375,10 +422,13 @@ void director_init(void) {
     last_engagement = now_ms();
     apply_minimal(minimal_mode());
     go(B_HOME);
-    // Every press on the panel, wherever it lands, is a tap for the
-    // director. PRESSED (not CLICKED) so the reaction starts on the next frame.
+    // Every touch on the panel, wherever it lands, is the director's: a tap
+    // or a swipe (director_touch_down).
     touch_indev = lv_indev_get_next(NULL);
-    if (touch_indev) lv_indev_add_event_cb(touch_indev, indev_cb, LV_EVENT_PRESSED, NULL);
+    if (touch_indev) {
+        lv_indev_add_event_cb(touch_indev, indev_cb, LV_EVENT_PRESSED, (void*)(intptr_t)LV_EVENT_PRESSED);
+        lv_indev_add_event_cb(touch_indev, indev_cb, LV_EVENT_RELEASED, (void*)(intptr_t)LV_EVENT_RELEASED);
+    }
 }
 
 DirectorRoom director_room(void) { return face_visible() ? ROOM_FACE : ROOM_METERS; }
@@ -657,6 +707,7 @@ static void run_home(uint32_t now) {
 }
 
 void director_tick(void) {
+    follow_finger();
     const uint32_t now = now_ms();
     const int activity = signals_activity();
     show_gate_update(&show_gate, now, activity, &clawd_tuning());

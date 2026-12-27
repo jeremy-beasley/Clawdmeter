@@ -323,9 +323,25 @@ static void test_codex_fields(void) {
     TEST_ASSERT_EQUAL_INT(-1, d.resets_held);
 }
 
+// Another tool's quota: `pv` other than codex, its name in `nm`.
+static void test_other_provider(void) {
+    UsageData d;
+    TEST_ASSERT_TRUE(payload_parse("{\"s\":5,\"w\":20,\"wf\":40,\"acct\":\"pro\",\"pv\":\"other\","
+                                   "\"nm\":\"Antigravity+\",\"rp\":1,\"ok\":true}", &d, nullptr));
+    TEST_ASSERT_TRUE(d.other);
+    TEST_ASSERT_FALSE(d.codex);
+    TEST_ASSERT_TRUE(usage_not_claude(&d));
+    TEST_ASSERT_EQUAL_STRING("Antigravity+", d.provider_name);
+    TEST_ASSERT_EQUAL_INT(-1, d.fable_pct);
+    TEST_ASSERT_TRUE(payload_parse("{\"s\":5,\"nm\":\"x\",\"ok\":true}", &d, nullptr));
+    TEST_ASSERT_FALSE(usage_not_claude(&d));      // Claude's
+    TEST_ASSERT_EQUAL_STRING("", d.provider_name);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_codex_fields);
+    RUN_TEST(test_other_provider);
     RUN_TEST(test_rejects_malformed_json);
     RUN_TEST(test_empty_object_gives_legacy_defaults);
     RUN_TEST(test_legacy_fields);

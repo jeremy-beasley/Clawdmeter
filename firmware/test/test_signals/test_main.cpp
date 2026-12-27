@@ -171,6 +171,12 @@ static void test_codex_numbers_never_reach_clawd(void) {
     u = signals_ingest_at(&claude, 3 * MIN);
     TEST_ASSERT_FALSE(u.session_reset);
     TEST_ASSERT_FALSE(u.meter_kind_changed);
+    // Another tool's numbers are kept out the same way.
+    UsageData other = parse("{\"s\":0,\"sr\":-1,\"w\":1,\"wr\":8000,\"acct\":\"week\",\"pv\":\"other\",\"nm\":\"Grok\",\"ok\":true}");
+    u = signals_ingest_at(&other, 3 * MIN + 1000);
+    TEST_ASSERT_TRUE(u.replay);
+    TEST_ASSERT_FALSE(u.session_reset);
+    TEST_ASSERT_FALSE(u.meter_kind_changed);
     // A real Claude reset still fires.
     UsageData fresh = parse("{\"s\":1,\"sr\":299,\"w\":30,\"wr\":5000,\"acct\":\"pro\",\"ok\":true}");
     TEST_ASSERT_TRUE(signals_ingest_at(&fresh, 4 * MIN).session_reset);

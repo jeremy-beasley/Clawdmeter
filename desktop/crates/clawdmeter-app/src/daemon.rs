@@ -15,7 +15,7 @@ use clawdmeter_ble::{
 use clawdmeter_core::attention::AttentionInbox;
 use clawdmeter_core::backoff;
 use clawdmeter_core::codex::{self, CodexCache};
-use clawdmeter_core::engine::PollPlan;
+use clawdmeter_core::engine::{DevicePick, PollPlan};
 use clawdmeter_core::events::EventTail;
 use clawdmeter_core::platform::AppearanceWatch;
 use clawdmeter_core::probe;
@@ -332,6 +332,20 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
                         log::info!("attention alert dismissed on the device");
                         engine.on_device_dismissed();
                     }
+                    DeviceEvent::Swiped(step) => {
+                        let Some(pick) = engine.swiped(step) else { continue };
+                        log::info!("swiped on the device: {pick:?}");
+                        // Saved like a pick in the app, so the menus agree and
+                        // it survives a restart.
+                        let saved = crate::ui::settings::write_settings(&paths, |s, _| match pick {
+                            DevicePick::Account(d) => s.show_account(Some(d)),
+                            DevicePick::Extra(name) => s.device_extra = Some(name),
+                        });
+                        match saved {
+                            Ok(()) => reload_settings(&paths, &mut engine, &mut claude),
+                            Err(e) => log::warn!("couldn't save the swipe: {e}"),
+                        }
+                    }
                 }
             }
         }
@@ -388,6 +402,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
         for rows in extras_by_source.values_mut() {
             rows.retain(|r| now - r.read_at < clawdmeter_core::extras::MAX_AGE_SECS);
         }
+        engine.set_extras(extras_by_source.values().flatten().cloned().collect());
         if codex_polling.as_ref().is_some_and(JoinHandle::is_finished) {
             match codex_polling.take().expect("checked").await {
                 Ok((results, cache)) => {

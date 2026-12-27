@@ -441,6 +441,8 @@ pub enum DeviceEvent {
     /// TX `{"dismiss":true}`: the alert ended on the device (a tap, or its
     /// own timeout).
     Dismissed,
+    /// TX `{"swipe":1}` / `{"swipe":-1}`: show the next / previous account.
+    Swiped(i8),
 }
 
 /// The device's events, in order.
@@ -456,7 +458,11 @@ pub fn device_event(uuid: Uuid, value: &[u8]) -> Option<DeviceEvent> {
         return None;
     }
     let text: String = std::str::from_utf8(value).ok()?.chars().filter(|c| !c.is_whitespace()).collect();
-    text.contains("\"dismiss\":true").then_some(DeviceEvent::Dismissed)
+    match text.as_str() {
+        r#"{"swipe":1}"# => Some(DeviceEvent::Swiped(1)),
+        r#"{"swipe":-1}"# => Some(DeviceEvent::Swiped(-1)),
+        t => t.contains("\"dismiss\":true").then_some(DeviceEvent::Dismissed),
+    }
 }
 
 /// An open GATT link.
@@ -918,6 +924,8 @@ mod tests {
         assert_eq!(device_event(REQ_UUID, &[1]), Some(DeviceEvent::Refresh));
         assert_eq!(device_event(TX_UUID, br#"{"dismiss":true}"#), Some(DeviceEvent::Dismissed));
         assert_eq!(device_event(TX_UUID, br#"{ "dismiss": true }"#), Some(DeviceEvent::Dismissed));
+        assert_eq!(device_event(TX_UUID, br#"{"swipe":1}"#), Some(DeviceEvent::Swiped(1)));
+        assert_eq!(device_event(TX_UUID, br#"{"swipe":-1}"#), Some(DeviceEvent::Swiped(-1)));
         assert_eq!(device_event(TX_UUID, br#"{"ack":true}"#), None);
         assert_eq!(device_event(TX_UUID, br#"{"err":true}"#), None);
         assert_eq!(device_event(TX_UUID, &[0xff, 0xfe]), None);
@@ -928,6 +936,7 @@ mod tests {
         )
         .unwrap();
         assert!(src.contains(r#"tx_char->setValue("{\"dismiss\":true}");"#));
+        assert!(src.contains(r#"tx_char->setValue(step > 0 ? "{\"swipe\":1}" : "{\"swipe\":-1}");"#));
     }
 
     #[test]
